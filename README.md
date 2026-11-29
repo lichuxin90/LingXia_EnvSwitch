@@ -1,173 +1,119 @@
-# 灵匣 · EnvSwitch
+<h1 align="center">灵匣 · EnvSwitch</h1>
 
-一台电脑上的 Node.js / Python / Go / PyPy，只装一份，谁用谁挑对的那版。
+<p align="center"><strong>让运行时跟着项目走，把注意力留给代码。</strong></p>
 
-简体中文 | [繁體中文](README.zh-TW.md) | [English](README.en.md) | [日本語](README.ja.md)
+<p align="center">
+  <img src="./docs/media/envswitch-banner.png" alt="灵匣 · EnvSwitch 宣传图。同一个 node --version 命令，在 dashboard 项目中运行 Node.js 22，在 legacy 项目中运行 Node.js 20。">
+</p>
 
-[更新日志](CHANGELOG.md)　·　问题反馈：[https://github.com/lichuxin90/LingXia_EnvSwitch/issues](https://github.com/lichuxin90/LingXia_EnvSwitch/issues)
+<p align="center">
+  <a href="https://github.com/lichuxin90/LingXia_EnvSwitch/releases"><strong>下载安装包</strong></a> ·
+  <a href="CHANGELOG.md">更新日志</a> ·
+  <a href="README.en.md">English</a> ·
+  <a href="https://github.com/lichuxin90/LingXia_EnvSwitch/issues">问题反馈</a>
+</p>
 
----
+白天维护旧项目，转身又要试一个新工具？灵匣把 Node.js、Python、Go、PyPy、PHP、MySQL、Bun 和 Deno 收进同一个桌面工具。新老版本可以并存，切到项目目录就能用它指定的版本。Windows 应用也能保存自己的运行时配置。两个项目需要同一版本时，共用一份安装。
 
-## 为什么做这个
+## 安装与上手
 
-装了三个 Node、两个 Python，命令行里 `node -v` 到底用哪个，全看 PATH 顺序撞运气；
-切项目要 `nvm use`、换虚拟环境要 `source`，AI 助手写代码时又只会照着仓库里的旧说明走。
+Windows x64 可在 Releases 选择 `.msi` 安装包，或解压便携版后运行 `EnvSwitch.exe`。Windows 版需要 WebView2 Runtime。macOS 按芯片架构选择 `.dmg`，Linux x64 可选择 `.deb` 或 AppImage。项目主要在 Windows 10/11 上验证，各运行时的可用版本和平台以应用内清单为准。
 
-EnvSwitch 把这些收进一个图形界面：版本按统一的目录规则存放，终端里仍然直接敲 `node`、`python`、`go`，
-由一层转发文件（shim）在启动那一刻看你在哪个文件夹，再决定交给哪个版本。项目里只需要一行 `.tool-versions`。
+1. 首次打开时确认数据目录，例如程序旁的 `envswitch-data` 或 `D:\envswitch-data`。运行时、下载缓存和配置集中保存在这里。
+2. 在侧栏选择运行时并安装所需版本，再将常用版本设为全局默认。首页也可以检测已有安装，选择纳入管理或继续共存。
+3. 在首页点「一键检测」，检查 PATH、转发文件和终端集成。根据结果补齐转发文件或配置当前用户的 PATH。
+4. 重新打开终端，核对实际运行的版本。以下示例以已安装 Node.js 为例。
 
-## 主要能力
-
-- **版本托管**：从官方或国内镜像列版本、下压缩包、校验 SHA256、解压到位，全程有进度和取消。
-- **断点续传与并发分片**：大文件下载中断不用从头再来，同一个包已下全就不重复下。
-- **离线包导入**：内网机器拷来的官方压缩包，直接装成受管版本。
-- **项目级版本**：识别 `.tool-versions`（与 asdf 同一份格式，`node 22.14.0` 一行即可），进目录自动生效。
-- **全局锁定**：开启后所有目录都用你指定的那一版，项目里的版本声明暂不生效，适合团队统一口径。
-- **PATH 接管与回滚**：改 PATH 前先备份，随时能退回去；需要管理员权限时会提权。
-- **终端集成**：往 PowerShell / bash / zsh 的登录文件里写一段托管脚本，新开终端立刻认得命令入口，`cd` 之后还会播报当前目录用的是哪一版。
-- **冲突检测**：认出 nvm、pyenv 以及散在各处的旧安装，可以接管也可以共存，不会悄悄删别人的东西。
-- **生命周期提醒**：读 endoflife.date 的数据，告诉你某个版本已经停止维护。
-- **首页体检**：一屏看存放位置、命令入口、终端集成、版本档案四类状态，能自动修的一键修。
-- **AI 客户端支持**：一键检测本机的 Claude Code、Codex CLI、Cursor、Qoder 等客户端，把统一的运行时说明写进它们的规则文件。
-- **设置导入导出**：换机器时把配置整体搬走。
-- **四种界面语言**：简体中文、繁體中文、English、日本語，还有托盘菜单和窗口标题一起跟着切。
+   ```powershell
+   envswitch-shim status
+   node --version
+   npm --version
+   ```
 
 ## 支持的运行时
 
-| 运行时 | 版本来源 | 说明 |
-| :--- | :--- | :--- |
-| Node.js | nodejs.org 官方 dist，可切 npmmirror 镜像 | 含 npm、npx 等附带命令的转发 |
-| Python | python-build-standalone 的发布产物 | 可经 gh-proxy 之类的加速前缀下载；子导航里带 PyPy |
-| Go | go.dev/dl，可切 golang.google.cn | 含 gofmt、go vet 一类命令的转发 |
-| PyPy | downloads.python.org/pypy | 归在 Python 下面，按加速版单列 |
+| 运行时 | 常用命令 | 说明 |
+| --- | --- | --- |
+| Node.js | `node`、`npm`、`npx` | 可单独选择 npm 仓库 |
+| Python | `python`、`python3`、`pip`、`pip3` | 可单独选择 PyPI 源 |
+| Go | `go`、`gofmt` | `go vet` 等子命令随所选 Go 版本运行 |
+| PyPy | `pypy`、`pypy3` | 在侧栏的 Python 分组下 |
+| PHP | `php`、`php-cgi`、`composer` | 在线安装面向 Windows x64。Composer 需要已有的 `composer.phar` |
+| MySQL | `mysql`、`mysqld`、`mysqldump` | 在线安装使用官方 Windows x64 包。数据库初始化、服务配置和迁移由用户管理 |
+| Bun | `bun`、`bunx` | 可使用配置的 npm 仓库 |
+| Deno | `deno` | 可分别配置二进制下载源、npm 仓库和 JSR 源 |
 
-其他环境在计划中。
+## 按项目切换版本
 
-## 上手
-
-1. 从官网下载安装包（正式发布后也能从 GitHub Releases 取），装上并打开。
-
-2. 第一次启动会让你选一个存放运行时的文件夹。默认放在程序同级的 `envswitch-data`，
-   也可以选某个非系统盘（例如 `D:\envswitch-data`）。建议避开 C 盘：一个版本动辄几百 MB。
-
-3. 首页体检会告诉你命令入口有没有进 PATH、终端集成开没开，能一键处理的直接点。
-
-4. 到"运行时"页选版本、点安装。装完后新开一个终端：
-
-   ```powershell
-   node -v
-   python -V
-   go version
-   ```
-
-5. 项目里要固定版本，就在项目根目录写 `.tool-versions`：
-
-   ```text
-   node 22.14.0
-   python 3.12.11
-   ```
-
-   也可以在「项目级版本锁」页选上这个目录，对着想要的版本点「锁到这个」，效果一样。
-
-## 命令行
-
-图形界面和命令行共用同一份配置，转发文件本身就是一个命令行工具：
-
-| 命令 | 作用 |
-| :--- | :--- |
-| `envswitch-shim` | 播报当前目录会用到哪个版本，适合给终端脚本调 |
-| `envswitch-shim status` | 列出每个工具的当前版本、生效原因，以及 PATH 的真实排位 |
-| `envswitch-shim use <工具> [版本]` | 在当前目录锁定版本，写进 `.tool-versions` |
-| `envswitch-shim unuse <工具>` | 取消当前目录里某个工具的锁定 |
-| `envswitch-shim global <工具> <版本>` | 设置全局默认版本 |
-| `envswitch-shim shims sync` | 重新生成转发文件 |
-| `envswitch-shim hooks [on/off]` | 查看或开关终端集成 |
-| `envswitch-shim help` | 完整用法 |
-
-`status` 里的 PATH 排位会分两条说：当前终端这一份才是这条命令真正会撞上的顺序，
-注册表里那一份决定没开终端集成的新窗口认不认得命令入口。
-
-## 数据放在哪
+在项目根目录添加 `.tool-versions`，每行写一个运行时和一个本机已安装的版本。例如：
 
 ```text
-envswitch-data/
-  installs/     解压好的各个版本
-  shims/        命令入口（node.exe、python.exe 等转发文件）
-  cache/        下载缓存
-  partial/      没下完的临时分片
-  backups/      PATH 改动前的备份
-  config/       设置与版本档案
-  logs/         运行日志
-  tmp/          解压中间产物，装完即清
+node 22.14.0
+python 3.12.11
 ```
 
-想把它挪到别处：在设置里改存放位置，程序只会在 exe 旁边留一个几十字节的指路文件
-`envswitch-data.location`。也可以给进程设环境变量 `ENVSWITCH_HOME` 直接指路。
-候选位置按"程序同级、其他非系统盘、最后才是 C 盘公共目录"排序；非 Windows 上同级之后是 `~/.envswitch`。
+也可以在「项目锁」页面选目录和版本，应用会写入同一个文件。命令进入 EnvSwitch 转发目录后，转发器读取当前目录及其父目录的声明。没有适用声明时，使用全局默认版本。只有一个版本且未设置默认时，会使用该版本。开启全局锁定后，项目声明暂停生效。项目明确指定的版本缺失时，请先安装对应版本。
 
-平台说明：主要在 Windows 10/11 上开发和验证。Linux 与 macOS 的路径、PATH 落地（写 `~/.profile` 的托管片段，
-全体用户走 `/etc/paths.d/`）都已实现，但还没逐平台实跑，遇到偏差请开 Issue。
-
-## 下载源、镜像与代理
-
-- 每个运行时都能在下载源页选官方源或国内镜像；填了"手动镜像根地址"就优先于列表，适合公司内网的私有镜像。
-- 只能从 GitHub 拿的包（例如 Python 的独立构建）支持套加速前缀，形如 `https://gh-proxy.com/{url}`，把官方完整地址填进 `{url}`。
-- 走公司代理的，在设置里填代理地址，列版本和检查更新都按这份设置走。
-- 全部下载完成后按 SHA256 校验，校验不过不会解压，更不会覆盖已装好的版本。
-
-## 关于界面语言
-
-界面、托盘菜单和窗口标题跟随设置里的语言（简体中文 / 繁體中文 / English / 日本語，可跟随系统）。
-有两处按约定保持中文，不做翻译：
-
-- 命令行与终端集成的输出：那是终端里的文本，也是排查问题时要原样贴出来的东西。
-- 程序内部报错里的文件路径与命令：翻了反而不好对着磁盘查。
-
-## 开发
-
-环境要求：Node.js（本项目在 24 上开发）、pnpm、Rust（edition 2024，用 `rustup` 装最新稳定版即可），Windows 上还需要 WebView2 运行时（Win10/11 一般自带）。
-
-```bash
-pnpm install
-pnpm stage:shim    # 编出终端转发用的 envswitch-shim，开发和打包都靠它
-pnpm tauri dev     # 开发运行，前端在 http://localhost:1420
-pnpm check         # svelte-check 类型检查
-pnpm tauri build   # 出安装包
+```mermaid
+flowchart LR
+    A["终端或兼容启动的应用"] --> B["通过 PATH 查找命令"]
+    B --> C["EnvSwitch 转发器"]
+    C --> D["读取应用配置、项目声明或全局默认"]
+    D --> E["运行对应的已安装版本"]
 ```
 
-发布由 `.github/workflows/release.yml` 负责：打上形如 `v0.1.0` 的标签，三个平台的安装包与 Windows 免安装包一起挂到 GitHub Release，正文取 `CHANGELOG.md` 里对应版本那一段。`pnpm tauri build` 会先跑 `scripts/stage-shim.mjs` 把转发用的 `envswitch-shim` 编好放进包里，少了它界面装得上但终端里的命令起不来。
+## 让 Windows 应用使用受管版本
 
-技术栈：Tauri 2 + Svelte 5（runes）+ TypeScript + Tailwind CSS v4 + shadcn/ui 风格的组件层。
-目录分工：`src/` 是界面，`src-tauri/src/core/` 是运行时托管、PATH、下载、shim 等所有实际干活的模块，
-两边只通过 `src/lib/ipc.ts` 里声明的命令通信。Rust 只回事实（在不在、在哪个目录、版本号是多少），
-所有界面文字都留在 `src/lib/i18n/` 的四份语言目录里。
+首页会提示检测到的 CC Switch、VS Code、Cursor 和 Windsurf。其他软件可以在「环境变量与终端 → 应用兼容」手动添加 `.exe`。
+
+1. 在应用的兼容配置中为需要的运行时选择一个已安装版本。留空的项目沿用项目和全局设置。
+2. 保存配置，然后完全退出原来的应用，包括托盘中的进程。
+3. 以普通权限打开灵匣，从该应用的配置行点「兼容启动」。
+
+兼容启动会把 EnvSwitch 转发目录放到该应用及其子进程的 PATH 前面。通过 PATH 查找的 `npm.cmd` 等命令可以使用受管版本，npm 子脚本也会沿用这次调用所选的 Node.js。已保存的应用版本会优先于项目声明和全局默认。
+
+使用内置运行时、写死可执行文件绝对路径或在 WSL 中启动的程序，由对应软件管理其运行时。安装依赖要求的 Node.js 版本，可以在应用兼容配置里手动指定。
+
+## 下载源、离线导入与数据
+
+- 在「下载源与代理」可按运行时配置二进制下载源和对应的依赖仓库。支持的源可自动测速或手动指定。npm、PyPI、Composer 和 JSR 等依赖仓库有各自的配置入口。
+- 网络受限时，可以导入与本机平台和架构匹配的官方离线压缩包。保留文件名里的工具名和版本号。Bun 和 Deno 的原包名可能不带版本号，导入前可以加上版本号前缀。若源提供 SHA256，EnvSwitch 会核对下载文件。
+- `installs/` 存放运行时，`shims/` 存放命令入口，`cache/` 存放下载缓存，`config/` 存放配置和安装记录，`backups/` 存放 PATH 备份，`logs/` 存放日志。
+- 升级便携版时保留原数据目录。若数据在别处，保留程序旁的 `envswitch-data.location` 指路文件，或为进程设置 `ENVSWITCH_HOME`。
+- AI 客户端页可以把统一的运行时说明写入支持的项目规则文件。界面支持简体中文、繁體中文、English 和日本語。终端输出和部分错误信息保持中文。
 
 ## 常见问题
 
-**装了版本，终端里还是原来的？**
-新开一个终端再试；还不行就看 `envswitch-shim status` 里"当前终端"的排位。排在后面就会被系统里已有的同名命令抢先，
-首页体检能直接把它挪到前面。
+| 现象 | 排查方法 |
+| --- | --- |
+| 终端仍在使用旧版本 | 重开终端，运行 `envswitch-shim status`。在 PowerShell 中用 `Get-Command node, npm -All` 查看同名命令的查找顺序。系统 PATH 中的独立安装排在前面时，可使用应用兼容启动来调整该应用的查找顺序。 |
+| 项目版本未生效 | 确认终端在项目目录内，声明的版本已安装，并检查自动切换和全局锁定开关。 |
+| CC Switch 安装 npm 应用失败 | 完全退出 CC Switch 后，从灵匣兼容启动。确认配置的 Node.js 满足目标包的版本要求，再根据 npm 的原始报错检查仓库、代理或目标包。 |
+| 想撤销 PATH 接入 | 在「环境变量与终端」摘掉当前用户的条目，或恢复当前用户的 PATH 备份。Windows 旧的系统级条目需要以管理员身份打开灵匣，再单独摘除。 |
 
-**想把 PATH 改回去？**
-每次写 PATH 前都留了一份原始值，「环境与终端」页的 PATH 备份列表里点"退回这份"就能按任意一条退回（退回前会先把当前值再备份一次）。卸载前建议先退回，再删 `shims` 目录。
+更多命令可运行 `envswitch-shim help` 查看：
 
-**项目里的 `.tool-versions` 没生效？**
-检查是不是开了全局锁定：锁定生效时项目声明会被暂时忽略，体检首页会说明这一点。
+| 命令 | 用途 |
+| --- | --- |
+| `envswitch-shim status` | 查看版本、生效原因和转发目录在 PATH 中的位置 |
+| `envswitch-shim use node 22.14.0` | 在当前目录将 Node.js 固定为已安装的 22.14.0 |
+| `envswitch-shim unuse node` | 移除当前项目对 Node.js 的固定版本 |
+| `envswitch-shim global node 22.14.0` | 设置 Node.js 的全局默认版本 |
+| `envswitch-shim shims sync` | 重新生成已安装运行时的转发文件 |
+| `envswitch-shim hooks` | 查看终端集成状态，可用 `on` 或 `off` 启停 |
 
-**能不能两个版本共存？**
-能。EnvSwitch 不删你已有的 Node/Python，只负责让自己管的版本排在前面。
+## 从源码运行
+
+项目使用 Tauri 2、Rust 2024、Svelte 5 和 TypeScript。开发环境与 CI 对齐，使用 Node.js 24、pnpm 8 和稳定版 Rust。Windows 需有 MSVC C++ 构建工具和 WebView2。其他平台的构建依赖见 [发布工作流](.github/workflows/release.yml)。
+
+```bash
+pnpm install --frozen-lockfile
+pnpm stage:shim
+pnpm tauri dev
+```
+
+`pnpm check` 检查前端，`pnpm tauri build` 构建当前平台的安装包。Windows 本地可用 `node scripts/publish.mjs` 将便携程序编译到 `publish/envswitch.exe`。
 
 ## 许可证
 
-本项目采用 **MIT 许可证 + Commons Clause** 组合，全文见 [LICENSE](LICENSE)。要点：
-
-- 你可以自由使用、复制、修改、合并、发行、再授权，也可以把修改后的版本发布出去。
-- 不许把本软件本身当商品卖，包括做成收费托管、收费咨询或打包交付。
-- 分发时必须保留版权声明，修改过的要标明改了哪里，并在明显位置署名"灵匣 · EnvSwitch"（版权持有人：李初心）。
-- 想把 EnvSwitch 用于商业销售，请先取得作者许可。
-
-## 参与
-
-问题与需求请开 Issue：[https://github.com/lichuxin90/LingXia_EnvSwitch/issues](https://github.com/lichuxin90/LingXia_EnvSwitch/issues)
-觉得有用，欢迎到仓库点一个 Star：[https://github.com/lichuxin90/LingXia_EnvSwitch](https://github.com/lichuxin90/LingXia_EnvSwitch)
-
+本项目采用 **MIT License with Commons Clause**。分发须保留版权和许可声明，在明显位置署名灵匣 · EnvSwitch 及作者李初心，并标明修改内容。收费销售相关限制以 [LICENSE](LICENSE) 原文为准。

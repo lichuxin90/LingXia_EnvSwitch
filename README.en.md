@@ -1,173 +1,119 @@
-# LingXia · EnvSwitch
+<h1 align="center">LingXia · EnvSwitch</h1>
 
-Node.js / Python / Go / PyPy on one machine, each installed once, and every folder picks the version it needs.
+<p align="center"><strong>The right runtime follows your project.</strong></p>
 
-简体中文 | [繁體中文](README.zh-TW.md) | English | [日本語](README.ja.md)
+<p align="center">
+  <img src="./docs/media/envswitch-banner.png" alt="EnvSwitch banner showing the same node --version command running Node.js 22 in the dashboard project and Node.js 20 in the legacy project.">
+</p>
 
-Issues: [https://github.com/lichuxin90/LingXia_EnvSwitch/issues](https://github.com/lichuxin90/LingXia_EnvSwitch/issues)
+<p align="center">
+  <a href="https://github.com/lichuxin90/LingXia_EnvSwitch/releases"><strong>Downloads</strong></a> ·
+  <a href="CHANGELOG.md">Changelog</a> ·
+  <a href="README.md">简体中文</a> ·
+  <a href="https://github.com/lichuxin90/LingXia_EnvSwitch/issues">Report an issue</a>
+</p>
 
----
+Keep a legacy project running while you try a newer tool. EnvSwitch brings Node.js, Python, Go, PyPy, PHP, MySQL, Bun, and Deno into one desktop app. Change project directories to pick up the version each project pins. Give Windows apps their own runtime profiles, and share a single installation across projects that use the same version.
 
-## Why this exists
+## Install and Get Started
 
-Three Node installs and two Python installs on one box, and which one `node -v` runs depends on PATH order and luck;
-switching projects means `nvm use`, switching a virtual environment means `source`, and an AI assistant writing code just follows the stale instructions committed in the repo.
+On Windows x64, choose the `.msi` installer from Releases or extract the portable archive and launch `EnvSwitch.exe`. The Windows app requires the WebView2 Runtime. On macOS, choose the `.dmg` for your processor. On Linux x64, use the `.deb` or AppImage. The project is primarily tested on Windows 10/11. Check the in-app catalog for the versions and platforms offered by each runtime.
 
-EnvSwitch gathers all of this into one graphical interface: versions live under one shared folder layout, and you still type `node`, `python`, `go` in the terminal,
-while a layer of forwarder files (shims) looks at which folder you are in at launch and decides which version answers. A project needs only one `.tool-versions` line.
-
-## Key features
-
-- **Version hosting**: lists versions from the official source or a Chinese mirror, downloads the archive, verifies SHA256, extracts it into place, with progress and cancel all the way through.
-- **Resume and segmented download**: an interrupted large download continues where it stopped instead of starting over, and a package already downloaded in full is never fetched twice.
-- **Offline package import**: an official archive copied over from a machine on a closed network installs directly as a managed version.
-- **Project pin**: recognises `.tool-versions` (the same format asdf uses, one line such as `node 22.14.0` is enough) and applies it as soon as you enter the folder.
-- **Global pin**: while it is on, every folder uses the version you set and the declarations inside projects are ignored for now, which suits a team that needs one agreed version.
-- **PATH takeover and rollback**: PATH is backed up before it is written and can be rolled back at any time; administrator rights are requested through elevation when they are needed.
-- **Terminal integration**: writes a managed snippet into the login files of PowerShell / bash / zsh, so a new terminal knows the command entry at once and `cd` announces which version the current folder uses.
-- **Conflict detection**: finds nvm, pyenv and old installs scattered around the machine, and lets you take them over or keep living side by side; nothing you installed is deleted quietly.
-- **Lifecycle notices**: reads the endoflife.date data and tells you when a version has stopped being maintained.
-- **Home checkup**: one screen covers Storage, Command entry, Shell integration and Version records, and anything fixable automatically has a one-click fix.
-- **AI client support**: detects the clients installed on the machine in one click, such as Claude Code, Codex CLI, Cursor and Qoder, and writes the shared runtime note into their rules files.
-- **Config import and export**: move the whole configuration across when you change machines.
-- **Four interface languages**: 简体中文, 繁體中文, English and 日本語, with the tray menu and the window title switching along.
-
-## Supported runtimes
-
-| Runtime | Version source | Notes |
-| :--- | :--- | :--- |
-| Node.js | Official nodejs.org dist, switchable to the npmmirror mirror | Forwarding for the bundled commands such as npm and npx |
-| Python | Release artifacts of python-build-standalone | Can be fetched through an acceleration prefix such as gh-proxy; PyPy sits under it in the sub-navigation |
-| Go | go.dev/dl, switchable to golang.google.cn | Forwarding for commands such as gofmt and go vet |
-| PyPy | downloads.python.org/pypy | Filed under Python, listed as its own accelerated branch |
-
-Other runtimes are planned.
-
-## Getting started
-
-1. Download the installer from the website (once releases are out, GitHub Releases works too), install it and open it.
-
-2. The first launch asks you to pick the folder that holds the runtimes. It defaults to `envswitch-data` next to the program,
-   and you can choose a drive that is not the system drive (for example `D:\envswitch-data`). Keeping it off drive C is a good idea: one version is easily a few hundred MB.
-
-3. The Home checkup tells you whether the command entry is in PATH and whether terminal integration is on; anything it can handle in one click is a button.
-
-4. On the "Runtimes" page pick a version and press Install. When it finishes, open a new terminal:
+1. On first launch, confirm the data directory, such as `envswitch-data` beside the program or `D:\envswitch-data`. This directory holds runtimes, downloads, and settings.
+2. Choose a runtime from the sidebar, install the versions you need, and set a global default. Home can also detect existing installations so you can adopt them or keep them alongside EnvSwitch.
+3. Select **Run check** on Home to inspect PATH, forwarders, and shell integration. Follow the results to rebuild missing forwarders or configure the current user's PATH.
+4. Reopen the terminal and confirm the active version. This example assumes Node.js is installed.
 
    ```powershell
-   node -v
-   python -V
-   go version
+   envswitch-shim status
+   node --version
+   npm --version
    ```
 
-5. To hold a project to a version, write `.tool-versions` at the project root:
+## Supported Runtimes
 
-   ```text
-   node 22.14.0
-   python 3.12.11
-   ```
+| Runtime | Common commands | Notes |
+| --- | --- | --- |
+| Node.js | `node`, `npm`, `npx` | Configurable npm registry |
+| Python | `python`, `python3`, `pip`, `pip3` | Configurable PyPI index |
+| Go | `go`, `gofmt` | Subcommands such as `go vet` run with the selected Go version |
+| PyPy | `pypy`, `pypy3` | Listed under Python in the sidebar |
+| PHP | `php`, `php-cgi`, `composer` | Online installation targets Windows x64. Composer needs an existing `composer.phar` |
+| MySQL | `mysql`, `mysqld`, `mysqldump` | Online installation uses official Windows x64 packages. Database initialization, service setup, and migration are manual |
+| Bun | `bun`, `bunx` | Can use the configured npm registry |
+| Deno | `deno` | Separate binary download, npm registry, and JSR settings |
 
-   You can also pick this folder on the "Project-level version pin" page and press "Pin to this" on the version you want; the result is the same.
+## Switch Versions by Project
 
-## Command line
-
-The graphical interface and the command line share one configuration, and the forwarder files are themselves a command-line tool:
-
-| Command | What it does |
-| :--- | :--- |
-| `envswitch-shim` | Announces which version the current folder would use, meant for calling from terminal scripts |
-| `envswitch-shim status` | Lists the current version of each tool, why it took effect, and the real PATH positions |
-| `envswitch-shim use <tool> [version]` | Pins the current folder to a version by writing it into `.tool-versions` |
-| `envswitch-shim unuse <tool>` | Removes one tool's pin from the current folder |
-| `envswitch-shim global <tool> <version>` | Sets the global default version |
-| `envswitch-shim shims sync` | Regenerates the forwarder files |
-| `envswitch-shim hooks [on/off]` | Shows or toggles terminal integration |
-| `envswitch-shim help` | Full usage |
-
-The PATH positions in `status` are reported on two lines: the current terminal's PATH is the order this command actually hits,
-and the one in the registry decides whether a new window without terminal integration recognises the command entry.
-
-## Where the data lives
+Add a `.tool-versions` file to the project root with one runtime and one installed version per line:
 
 ```text
-envswitch-data/
-  installs/     Extracted versions
-  shims/        Command entry (forwarder files such as node.exe and python.exe)
-  cache/        Download cache
-  partial/      Temporary pieces of unfinished downloads
-  backups/      PATH backups taken before each change
-  config/       Settings and version records
-  logs/         Runtime logs
-  tmp/          Intermediate extraction output, cleared as soon as an install finishes
+node 22.14.0
+python 3.12.11
 ```
 
-To move it elsewhere: change the storage location in Settings, and the program leaves only a pointer file of a few dozen bytes next to the exe,
-`envswitch-data.location`. You can also point the way directly by setting the environment variable `ENVSWITCH_HOME` for the process.
-Candidate locations are ordered as next to the program, then other non-system drives, and only last a shared folder on drive C; on non-Windows systems, `~/.envswitch` comes right after the location next to the program.
+The **Project pin** page can write the same file. When PATH resolves a command to an EnvSwitch forwarder, it reads version declarations from the current directory and its parents. With no applicable declaration, it uses the global default or the sole installed version if no default is set. Global lock suspends project declarations. Install any explicitly pinned version before using it.
 
-Platform note: development and verification happen mainly on Windows 10/11. The Linux and macOS handling of paths and of PATH
-(a managed snippet written to `~/.profile`, and `/etc/paths.d/` for all users) is implemented but has not been run through on each platform, so open an Issue when you hit a difference.
+```mermaid
+flowchart LR
+    A["Terminal or app launched with EnvSwitch"] --> B["Find command through PATH"]
+    B --> C["EnvSwitch forwarder"]
+    C --> D["Read app profile, project pin, or global default"]
+    D --> E["Run the selected installed version"]
+```
 
-## Download sources, mirrors and proxy
+## Use Managed Runtimes in Windows Apps
 
-- Every runtime can switch between its official source and a Chinese mirror on the "Download sources" page; when "Manual mirror root" is filled in it wins over the list, which suits a private mirror on the company network.
-- Packages that only come from GitHub (for example the standalone Python builds) support an acceleration prefix, shaped like `https://gh-proxy.com/{url}`, where you put the full official address into `{url}`.
-- For a machine behind the company proxy, set the proxy address in Settings; listing versions and checking for updates both follow it.
-- Every download is verified by SHA256 once it completes. A failed check means no extraction, and certainly no overwrite of a version that is already installed.
+Home can detect CC Switch, VS Code, Cursor, and Windsurf. Add another program's `.exe` under **Environment & Terminal → App compatibility**.
 
-## About interface language
+1. Select an installed version for each runtime the app needs. Leave a selection blank to follow project and global settings.
+2. Save the profile and quit the original app completely, including any tray process.
+3. Open EnvSwitch with standard permissions and select **Launch with EnvSwitch** on the app's row.
 
-The interface, the tray menu and the window title follow the language in Settings (简体中文 / 繁體中文 / English / 日本語, with an option to follow the system).
-Two places stay in Chinese by convention and are not translated:
+The launch puts EnvSwitch forwarders first in PATH for that app and its child processes. Commands such as `npm.cmd` can use managed versions when resolved through PATH. npm scripts use the same Node.js version as npm. A version configured in the app profile takes priority over the project pin and global default.
 
-- The output of the command line and of terminal integration: that is text inside a terminal, and the text you paste verbatim when reporting a problem.
-- The file paths and commands inside the program's own error messages: translating them makes them harder to match against what is on disk.
+Apps that use bundled runtimes, fixed executable paths, or WSL manage those runtimes through their own settings. For packages that require a particular Node.js version, select a suitable installed version in the app's compatibility profile.
 
-## Development
+## Sources, Offline Imports, and Data
 
-Requirements: Node.js (this project is developed on 24), pnpm, Rust (edition 2024, the latest stable release from `rustup` is enough), and on Windows also the WebView2 runtime (Win10/11 usually ships it).
+- **Download sources & proxy** lets you configure runtime binary sources and package registries. Supported sources can be tested automatically or selected manually. npm, PyPI, Composer, and JSR have their own registry settings.
+- For offline installs, import an official archive for your platform and architecture. Keep the runtime name and version in the filename. Bun and Deno filenames may need a version prefix. EnvSwitch checks downloaded files against SHA256 when the source provides a checksum.
+- `installs/` holds runtimes, `shims/` holds command forwarders, `cache/` holds downloads, `config/` holds settings and install records, `backups/` holds PATH backups, and `logs/` holds logs.
+- Keep the data directory when upgrading the portable app. If it lives elsewhere, keep `envswitch-data.location` beside the executable or set `ENVSWITCH_HOME` for the process.
+- The AI clients page can write shared runtime instructions to supported project rules files. The interface supports Simplified Chinese, Traditional Chinese, English, and Japanese. Terminal output and some errors are in Chinese.
+
+## Troubleshooting
+
+| Symptom | What to Check |
+| --- | --- |
+| The terminal still runs the old version | Reopen the terminal and run `envswitch-shim status`. In PowerShell, use `Get-Command node, npm -All` to see which commands take priority. When a standalone install appears earlier in the system PATH, a compatible launch can give EnvSwitch priority for that app. |
+| The project pin has no effect | Confirm the terminal is inside the project and the pinned version is installed. Check the automatic switching and global lock settings. |
+| CC Switch fails to install an npm app | Fully quit CC Switch, then launch it from EnvSwitch. Make sure its configured Node.js version meets the package requirements. Use npm's original error to check the registry, proxy, or package. |
+| You want to undo PATH changes | Use **Environment & Terminal** to remove the current user's entry or restore a current-user backup. To remove a legacy Windows system-wide entry, open EnvSwitch as administrator and remove that entry separately. |
+
+Run `envswitch-shim help` for the full command list:
+
+| Command | Purpose |
+| --- | --- |
+| `envswitch-shim status` | Show selected versions, how they were selected, and the forwarder directory's position in PATH |
+| `envswitch-shim use node 22.14.0` | Pin the current directory to the installed Node.js 22.14.0 |
+| `envswitch-shim unuse node` | Remove the current project's Node.js pin |
+| `envswitch-shim global node 22.14.0` | Set the global Node.js default |
+| `envswitch-shim shims sync` | Rebuild forwarders for installed runtimes |
+| `envswitch-shim hooks` | Show shell integration status. Use `on` or `off` to change it |
+
+## Build from Source
+
+The project uses Tauri 2, Rust 2024, Svelte 5, and TypeScript. Use Node.js 24, pnpm 8, and stable Rust to match CI. Windows requires the MSVC C++ build tools and WebView2. See the [release workflow](.github/workflows/release.yml) for other platforms' build dependencies.
 
 ```bash
-pnpm install
-pnpm stage:shim    # Compile envswitch-shim, the forwarder terminals rely on
-pnpm tauri dev     # Development run, the frontend is at http://localhost:1420
-pnpm check         # Type check with svelte-check
-pnpm tauri build   # Produce the installer
+pnpm install --frozen-lockfile
+pnpm stage:shim
+pnpm tauri dev
 ```
 
-Releases come from `.github/workflows/release.yml`: tag a version such as `v0.1.0` and the workflow attaches the installers for all three platforms, plus the Windows portable zip, to a GitHub Release whose body is the matching section of `CHANGELOG.md`. Before bundling, `pnpm tauri build` runs `scripts/stage-shim.mjs`, which compiles the `envswitch-shim` forwarder and puts it inside the package. Without it the app installs but `node`, `python` and `go` still do not start in a terminal.
-
-Tech stack: Tauri 2 + Svelte 5 (runes) + TypeScript + Tailwind CSS v4 + a component layer in the shadcn/ui style.
-Directory split: `src/` is the interface, and `src-tauri/src/core/` holds the modules that do the actual work, such as runtime hosting, PATH, download and shim,
-while the two sides talk only through the commands declared in `src/lib/ipc.ts`. Rust returns facts (whether something exists, in which folder, what the version number is),
-and every piece of interface text stays in the four language files under `src/lib/i18n/`.
-
-## FAQ
-
-**Installed a version, but the terminal still runs the old one?**
-Open a new terminal and try again; if it still fails, look at the position on the 当前终端 ("current terminal") line of `envswitch-shim status`.
-Sitting behind other entries means a command of the same name already on the system is found first, and the Home checkup can move ours to the front.
-
-**Want PATH back the way it was?**
-The original value is saved before every PATH write. In the PATH backups list on the "Environment & shell" page, press "Restore this one" on any entry to roll back to it (the current value is backed up once more before the restore). Before uninstalling, roll back first and then delete the `shims` folder.
-
-**The `.tool-versions` in the project did not take effect?**
-Check whether the global pin is on; while it is, project declarations are ignored for now, and the checkup on Home says so.
-
-**Can two versions coexist?**
-Yes. EnvSwitch does not delete the Node or Python you already have; it only makes the versions it manages come first.
+Run `pnpm check` to check the frontend or `pnpm tauri build` to build installers for the current platform. On Windows, `node scripts/publish.mjs` builds the portable executable at `publish/envswitch.exe`.
 
 ## License
 
-This project uses the **MIT License + Commons Clause** combination; the full text is in [LICENSE](LICENSE). The essentials:
-
-- You are free to use, copy, modify, merge, publish, redistribute, sublicense this software, and to release modified versions of it.
-- You may not sell this software itself as a product, including as paid hosting, paid consulting or packaged delivery.
-- When you redistribute it, keep the copyright notice, mark what you changed and where, and show the attribution "灵匣 · EnvSwitch" (copyright held by 李初心 / Li Chuxin) in a prominent place.
-- To use EnvSwitch in a commercial sale, get the author's permission first.
-
-## Contributing
-
-Bugs and feature requests go to the Issue tracker: [https://github.com/lichuxin90/LingXia_EnvSwitch/issues](https://github.com/lichuxin90/LingXia_EnvSwitch/issues)
-If this saves you time, a Star on the repository is welcome: [https://github.com/lichuxin90/LingXia_EnvSwitch](https://github.com/lichuxin90/LingXia_EnvSwitch)
-
+Distributed under the **MIT License with Commons Clause**. Distribution requires preserving the copyright and license notices, giving prominent credit to LingXia · EnvSwitch and its author Li Chuxin, and marking modifications. See [LICENSE](LICENSE) for the full terms and restrictions on selling the software.
