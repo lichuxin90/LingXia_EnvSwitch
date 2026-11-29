@@ -6,12 +6,12 @@ use super::error::Result;
 use super::model::{PathScope, ResetOutcome};
 use super::records::Registry;
 use super::settings::Settings;
-use super::{hook, paths, pathmod, shim, util};
+use super::{hook, install, paths, pathmod, shim, util};
 
 /// keep_installs=false 时连 downloads 里的版本目录一起清掉。
 pub fn reset(keep_installs: bool) -> Result<ResetOutcome> {
     // 数据目录都没选好就谈不上重置，先让首次设置把根定下来。
-    paths::layout()?;
+    let layout = paths::layout()?;
     let scope = Settings::load().map(|s| s.path_scope).unwrap_or(PathScope::User);
     let mut failed: Vec<String> = Vec::new();
 
@@ -29,10 +29,10 @@ pub fn reset(keep_installs: bool) -> Result<ResetOutcome> {
         Ok(None) => {}
         Err(e) => failed.push(format!("按备份恢复 PATH 失败：{e}")),
     }
-    if path_restored.is_none() {
-        match pathmod::withdraw(scope) {
-            Ok(_) => path_restored = Some(format!("摘掉了 {} 里由 EnvSwitch 加的那一段", scope.label())),
-            Err(e) => failed.push(format!("PATH 没能改回去：{e}")),
+    // Older Windows builds may have inserted an entry into both scopes.
+    if cfg!(windows) && scope == PathScope::User {
+        if let Err(e) = pathmod::withdraw(PathScope::System) {
+            failed.push(format!("系统 PATH 条目没能摘除：{e}"));
         }
     }
     if path_restored.is_none() {
@@ -48,26 +48,27 @@ pub fn reset(keep_installs: bool) -> Result<ResetOutcome> {
     });
     hook::delete_scripts();
 
-    let registry = Registry::load().unwrap_or_default();
+    let mut registry = Registry::load()?;
     let (installs_kept, installs_removed) = if keep_installs {
         (registry.records.len(), 0)
     } else {
-        let kept = 0;
-        let mut removed = 0usize;
-        for rec in &registry.records {
-            if rec.referenced {
-                // 引用型版本的文件在用户自己装的位置，重置不碰。
-                continue;
-            }
-            if rec.dir.is_dir() {
-                let (n, errs) = util::remove_tree(&rec.dir);
-                removed += if n > 0 { 1 } else { 0 };
-                for e in errs {
-                    failed.push(format!("删不掉 {e}"));
+        let mut removed = 0;
+        for rec in registry.records.clone() {
+            let result = if rec.referenced {
+                Ok(())
+            } else {
+                install::managed_install_dir(&layout, &rec).and_then(|dir| util::remove_tree_strict(&dir))
+            };
+            match result {
+                Ok(()) => {
+                    registry.remove(rec.tool, &rec.version);
+                    removed += 1;
                 }
+                Err(e) => failed.push(format!("没能移除 {} {}：{e}", rec.tool.display(), rec.version)),
             }
         }
-        (kept, removed)
+        registry.save()?;
+        (registry.records.len(), removed)
     };
 
     Ok(ResetOutcome {

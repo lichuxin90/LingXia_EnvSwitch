@@ -290,6 +290,17 @@ export interface ShimFile {
   exists: boolean;
 }
 
+export interface CompatibleApp {
+  exe: string;
+  versions: Partial<Record<ToolId, string>>;
+}
+
+export interface CompatibilityStatus {
+  profiles: CompatibleApp[];
+  detected: { name: string; exe: string }[];
+  installed: Record<ToolId, string[]>;
+}
+
 export interface HookStatus {
   shell: string;
   label: string;

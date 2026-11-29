@@ -135,6 +135,11 @@ fn serve() -> tauri::Result<tauri::App> {
             shim_sync,
             shim_missing,
             env_scan,
+            compat_status,
+            compat_save,
+            compat_remove,
+            compat_launch,
+            compat_pick_exe,
             path_view,
             hook_status,
             hook_set,
@@ -935,8 +940,11 @@ fn get_settings() -> Result<Settings> {
 }
 
 #[tauri::command]
-fn update_settings(app: AppHandle, patch: Settings) -> Result<Settings> {
+fn update_settings(app: AppHandle, mut patch: Settings) -> Result<Settings> {
     core::package_sources::validate(&patch)?;
+    if cfg!(windows) {
+        patch.path_scope = PathScope::User;
+    }
     let old = Settings::load().unwrap_or_default();
     patch.save()?;
     if old.path_scope != patch.path_scope {
@@ -1316,6 +1324,41 @@ async fn pick_files(app: AppHandle) -> Vec<String> {
 #[tauri::command]
 fn reset_preview() -> Result<Preview> {
     reset::preview()
+}
+
+#[tauri::command]
+async fn compat_status() -> Result<core::compat::Status> {
+    tauri::async_runtime::spawn_blocking(core::compat::status)
+        .await
+        .map_err(|e| Error::Detail(e.to_string()))?
+}
+
+#[tauri::command]
+fn compat_save(profile: core::compat::Profile) -> Result<()> {
+    core::compat::save(profile)
+}
+
+#[tauri::command]
+fn compat_remove(exe: PathBuf) -> Result<()> {
+    core::compat::remove(&exe)
+}
+
+#[tauri::command]
+async fn compat_launch(exe: PathBuf) -> Result<()> {
+    tauri::async_runtime::spawn_blocking(move || core::compat::launch(&exe))
+        .await
+        .map_err(|e| Error::Detail(e.to_string()))?
+}
+
+#[tauri::command]
+async fn compat_pick_exe(app: AppHandle) -> Option<String> {
+    let dialog = app.dialog().clone();
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    std::thread::spawn(move || {
+        let picked = dialog.file().add_filter("Windows", &["exe"]).blocking_pick_file();
+        let _ = tx.send(picked);
+    });
+    rx.await.ok().flatten().and_then(plain_path)
 }
 
 #[tauri::command]

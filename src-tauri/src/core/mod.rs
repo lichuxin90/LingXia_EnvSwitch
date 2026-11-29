@@ -3,6 +3,7 @@
 pub mod archive;
 pub mod aiclients;
 pub mod autostart;
+pub mod compat;
 pub mod console;
 pub mod detect;
 pub mod download;

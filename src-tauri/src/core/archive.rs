@@ -40,14 +40,23 @@ pub struct Extracted {
 }
 
 fn safe_join(base: &Path, raw: &str) -> Result<PathBuf> {
-    let rel = Path::new(raw);
+    checked_destination(base, Path::new(raw))
+}
+
+fn checked_destination(base: &Path, rel: &Path) -> Result<PathBuf> {
+    let raw = rel.display();
     if rel.is_absolute() || rel.has_root() {
         return Err(Error::Detail(format!("压缩包里有个绝对路径 {raw}，为安全起见停住了")));
     }
     let mut out = base.to_path_buf();
     for c in rel.components() {
         match c {
-            Component::Normal(part) => out.push(part),
+            Component::Normal(part) => {
+                if cfg!(windows) && (part.to_string_lossy().contains(':') || part.to_string_lossy().ends_with(['.', ' '])) {
+                    return Err(Error::Detail(format!("压缩包里有个 Windows 路径不支持的名称：{raw}")));
+                }
+                out.push(part);
+            }
             Component::CurDir => {}
             Component::ParentDir => {
                 return Err(Error::Detail(format!(
@@ -151,45 +160,57 @@ fn open(archive: &Path) -> Result<File> {
 
 fn extract_tar<R: Read>(tar: &mut tar::Archive<R>, dest: &Path) -> Result<Extracted> {
     std::fs::create_dir_all(dest)?;
+    let root = dest.canonicalize()?;
     let mut files = 0usize;
     let mut bytes = 0u64;
     let mut tops = Vec::new();
+    let mut symlinks = Vec::new();
 
-    for entry in tar.entries()? {
-        if files >= MAX_ENTRIES {
+    for (i, entry) in tar.entries()?.enumerate() {
+        if i >= MAX_ENTRIES {
             return Err(Error::Detail("压缩包里的文件多得不正常，停住了".to_string()));
         }
         let mut entry = entry?;
-        let raw = String::from_utf8_lossy(&entry.path_bytes()).to_string();
-        let path = safe_join(dest, &raw)?;
-        note_top(&mut tops, &raw);
-
-        let kind = entry.header().entry_type();
-        if kind.is_dir() {
-            std::fs::create_dir_all(path)?;
-            continue;
+        let relative = entry.path()?.into_owned();
+        let path = checked_destination(&root, &relative)?;
+        if std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_symlink()) {
+            return Err(Error::Detail(format!("压缩包试图重复使用链接路径：{}", relative.display())));
         }
-        if kind.is_file() {
-            if let Some(parent) = path.parent() {
-                std::fs::create_dir_all(parent)?;
-            }
-            let size = entry.header().size().unwrap_or(0);
-            if bytes + size > MAX_TOTAL_BYTES {
-                return Err(Error::Detail("解压出来太大了，为安全起见停住了".to_string()));
-            }
-            // unpack 会带上原包里的权限位，Linux 下 node/python 的执行位靠它保住。
-            entry.unpack(&path)?;
-            files += 1;
-            bytes += size;
+        note_top(&mut tops, &relative.to_string_lossy());
+        let kind = entry.header().entry_type();
+        if !(kind.is_dir() || kind.is_file() || kind.is_symlink() || kind.is_hard_link()) {
             continue;
         }
         if kind.is_symlink() || kind.is_hard_link() {
-            // 预编译包里的 libpythonX.Y.so 之类软链接按原样重建。
-            entry.unpack(&path)?;
-            files += 1;
-            continue;
+            let target = entry.link_name()?.ok_or_else(|| Error::Detail("压缩包内的链接缺少目标".into()))?;
+            if kind.is_symlink() {
+                validate_symlink_target(&relative, &target)?;
+                symlinks.push(path);
+            } else {
+                checked_destination(&root, &target)?;
+            }
         }
-        // 其他类型（设备文件等）一律跳过，桌面开发用不到。
+        if kind.is_file() {
+            let size = entry.size();
+            if size > MAX_TOTAL_BYTES - bytes {
+                return Err(Error::Detail("解压出来太大了，为安全起见停住了".into()));
+            }
+            bytes += size;
+        }
+        entry.set_mask(0o7000);
+        if !entry.unpack_in(&root)? {
+            return Err(Error::Detail(format!("压缩包内的路径无法安全解压：{}", relative.display())));
+        }
+        if !kind.is_dir() {
+            files += 1;
+        }
+    }
+    // Verify the final targets after extraction so forward references and internal
+    // link chains work, while external or dangling links never reach installation.
+    for link in symlinks {
+        if !link.canonicalize().is_ok_and(|target| target.starts_with(&root)) {
+            return Err(Error::Detail(format!("压缩包内的链接没有指向有效的内部文件：{}", link.display())));
+        }
     }
 
     Ok(Extracted {
@@ -197,6 +218,21 @@ fn extract_tar<R: Read>(tar: &mut tar::Archive<R>, dest: &Path) -> Result<Extrac
         bytes,
         top_level_dir: pick_top(tops),
     })
+}
+
+fn validate_symlink_target(location: &Path, target: &Path) -> Result<()> {
+    let mut depth = location.parent().map_or(0, |parent| {
+        parent.components().filter(|c| matches!(c, Component::Normal(_))).count()
+    });
+    for component in target.components() {
+        match component {
+            Component::Normal(_) => depth += 1,
+            Component::CurDir => {}
+            Component::ParentDir if depth > 0 => depth -= 1,
+            _ => return Err(Error::Detail(format!("压缩包内的链接超出目标目录：{}", location.display()))),
+        }
+    }
+    Ok(())
 }
 
 fn pick_top(mut tops: Vec<PathBuf>) -> Option<PathBuf> {
@@ -225,7 +261,7 @@ fn candidate_bases(scanned: &Path) -> Vec<PathBuf> {
     if let Ok(entries) = std::fs::read_dir(scanned) {
         let dirs: Vec<PathBuf> = entries
             .flatten()
-            .filter(|e| e.path().is_dir())
+            .filter(|e| e.file_type().is_ok_and(|kind| kind.is_dir()))
             .map(|e| e.path())
             .collect();
         if dirs.len() == 1 {
@@ -237,6 +273,7 @@ fn candidate_bases(scanned: &Path) -> Vec<PathBuf> {
 
 /// 把 tar/zip 里的一层包裹目录去掉后挪到目标位置。
 pub fn move_payload(from: &Path, to: &Path) -> Result<()> {
+    validate_payload_links(from)?;
     if to.exists() {
         let _ = std::fs::remove_dir_all(to);
     }
@@ -249,6 +286,28 @@ pub fn move_payload(from: &Path, to: &Path) -> Result<()> {
     })
 }
 
+fn validate_payload_links(from: &Path) -> Result<()> {
+    let root = from.canonicalize()?;
+    let mut pending = vec![root.clone()];
+    while let Some(dir) = pending.pop() {
+        for entry in std::fs::read_dir(dir)? {
+            let entry = entry?;
+            let kind = entry.file_type()?;
+            let path = entry.path();
+            if kind.is_symlink() {
+                let relative = path.strip_prefix(&root).map_err(|e| Error::Detail(e.to_string()))?;
+                validate_symlink_target(relative, &std::fs::read_link(&path)?)?;
+                if !path.canonicalize().is_ok_and(|target| target.starts_with(&root)) {
+                    return Err(Error::Detail(format!("安装目录内的链接无法保留：{}", path.display())));
+                }
+            } else if kind.is_dir() {
+                pending.push(path);
+            }
+        }
+    }
+    Ok(())
+}
+
 pub fn copy_tree(from: &Path, to: &Path) -> Result<u64> {
     let mut copied = 0u64;
     std::fs::create_dir_all(to)?;
@@ -258,7 +317,22 @@ pub fn copy_tree(from: &Path, to: &Path) -> Result<u64> {
             let entry = entry?;
             let src = entry.path();
             let dst = dest_dir.join(entry.file_name());
-            if src.is_dir() {
+            let kind = entry.file_type()?;
+            if kind.is_symlink() {
+                let target = std::fs::read_link(&src)?;
+                #[cfg(unix)]
+                std::os::unix::fs::symlink(&target, &dst)?;
+                #[cfg(windows)]
+                {
+                    use std::os::windows::fs::FileTypeExt;
+                    if kind.is_symlink_dir() {
+                        std::os::windows::fs::symlink_dir(&target, &dst)?;
+                    } else {
+                        std::os::windows::fs::symlink_file(&target, &dst)?;
+                    }
+                }
+                copied += 1;
+            } else if kind.is_dir() {
                 std::fs::create_dir_all(&dst)?;
                 stack.push((src, dst));
             } else {
@@ -276,6 +350,25 @@ pub fn copy_tree(from: &Path, to: &Path) -> Result<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tar_extracts_a_nested_runtime() {
+        let mut builder = tar::Builder::new(Vec::new());
+        let mut header = tar::Header::new_gnu();
+        header.set_mode(0o755);
+        header.set_size(7);
+        builder.append_data(&mut header, "runtime/bin/tool", &b"runtime"[..]).unwrap();
+        let data = builder.into_inner().unwrap();
+        let root = std::env::temp_dir().join(format!("envswitch-tar-test-{}", std::process::id()));
+        std::fs::create_dir(&root).unwrap();
+        let dest = root.join("staging");
+        let result = extract_tar(&mut tar::Archive::new(data.as_slice()), &dest).unwrap();
+        assert_eq!((result.files, result.bytes), (1, 7));
+        let installed = root.join("installed");
+        move_payload(&dest.join("runtime"), &installed).unwrap();
+        assert_eq!(std::fs::read(installed.join("bin/tool")).unwrap(), b"runtime");
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn fallback_copy_keeps_nested_paths_and_empty_directories() {

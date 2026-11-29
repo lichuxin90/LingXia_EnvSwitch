@@ -4,6 +4,7 @@
   import Button from "$lib/components/Button.svelte";
   import RepoActions from "$lib/components/RepoActions.svelte";
   import ExternalRuntimes from "$lib/components/ExternalRuntimes.svelte";
+  import AppCompatibility from "$lib/components/AppCompatibility.svelte";
   import { api } from "$lib/ipc";
   import { t } from "$lib/i18n/store.svelte";
   import { app } from "$lib/state.svelte";
@@ -375,6 +376,7 @@
         </div>
       {/if}
     </section>
+    {#if app.boot?.platform === "windows"}<AppCompatibility compact />{/if}
     <ExternalRuntimes />
     <div class="quick-grid">
       <button type="button" class="quick-card" onclick={() => app.setView("project")}><span class="quick-icon"><FolderTree size={20} strokeWidth={1.5} /></span><span><strong>{t("home.projectQuickTitle")}</strong><small>{t("home.projectQuickHint")}</small></span><ArrowUpRight size={17} /></button>

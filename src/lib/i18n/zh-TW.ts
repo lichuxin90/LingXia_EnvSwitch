@@ -3,6 +3,18 @@
 import type { MsgKey } from "./zh-CN";
 
 export const zhTW: Record<MsgKey, string> = {
+  "compat.title": "應用程式相容性",
+  "compat.detected": "發現 {name}，可啟用相容啟動",
+  "compat.add": "新增應用程式",
+  "compat.chooseExe": "請選擇應用程式的 .exe 檔案",
+  "compat.configure": "設定執行環境",
+  "compat.remove": "移除設定",
+  "compat.removeConfirm": "移除 {name} 的相容性設定？",
+  "compat.launch": "相容啟動",
+  "compat.follow": "沿用專案或全域設定",
+  "compat.restart": "相容啟動前，請完全結束執行中的應用程式（包括系統匣程序）。",
+  "compat.save": "儲存設定",
+  "compat.enable": "啟用相容性",
   "window.website": "開啟靈匣官方網站",
   "window.drag": "拖曳視窗，按兩下最大化或還原",
   "window.minimize": "最小化",

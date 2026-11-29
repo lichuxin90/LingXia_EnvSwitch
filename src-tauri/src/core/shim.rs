@@ -149,6 +149,31 @@ pub fn shim_path(dir: &Path, name: &str) -> PathBuf {
     }
 }
 
+fn batch_wrapper(name: &str) -> String {
+    format!("@echo off\r\nsetlocal DisableDelayedExpansion\r\n\"%~dp0{name}.exe\" %*\r\nexit /b %errorlevel%\r\n")
+}
+
+fn shim_files(shims: &Path, name: &str, tool: ToolId) -> Vec<ShimFile> {
+    let mut files = vec![ShimFile {
+        name: name.into(),
+        path: shim_path(shims, name),
+        tool: Some(tool),
+        exists: false,
+    }];
+    if cfg!(windows) {
+        files.push(ShimFile {
+            name: format!("{name}.cmd"),
+            path: shims.join(format!("{name}.cmd")),
+            tool: Some(tool),
+            exists: false,
+        });
+    }
+    for file in &mut files {
+        file.exists = file.path.is_file();
+    }
+    files
+}
+
 /// 为某个工具补齐 shim，返回新建的数量。已经存在的会换新版模板但不动配置。
 pub fn ensure_tool_shims(tool: ToolId) -> Result<usize> {
     let layout = paths::layout()?;
@@ -158,6 +183,9 @@ pub fn ensure_tool_shims(tool: ToolId) -> Result<usize> {
     for spec in plugin.shims() {
         let dst = shim_path(&layout.shims, &spec.name);
         place(&bin, &dst)?;
+        if cfg!(windows) {
+            place_batch(&layout.shims.join(format!("{}.cmd", spec.name)), &spec.name)?;
+        }
         created += 1;
     }
     Ok(created)
@@ -172,6 +200,9 @@ pub fn remove_tool_shims(tool: ToolId) -> Result<usize> {
         if remove_place(&dst).is_ok() {
             removed += 1;
         }
+        if cfg!(windows) {
+            remove_place(&layout.shims.join(format!("{}.cmd", spec.name)))?;
+        }
     }
     Ok(removed)
 }
@@ -180,25 +211,15 @@ pub fn remove_tool_shims(tool: ToolId) -> Result<usize> {
 pub fn sync_all() -> Result<Vec<ShimFile>> {
     let layout = paths::layout()?;
     let registry = Registry::load()?;
-    let mut wanted: Vec<(String, ToolId)> = Vec::new();
+    let mut wanted = Vec::new();
     for plugin in Plugin::all() {
         if registry.list(plugin.id()).is_empty() {
             continue;
         }
+        ensure_tool_shims(plugin.id())?;
         for spec in plugin.shims() {
-            wanted.push((spec.name, plugin.id()));
+            wanted.extend(shim_files(&layout.shims, &spec.name, plugin.id()));
         }
-    }
-    let mut out = Vec::new();
-    for (name, tool) in &wanted {
-        ensure_tool_shims(*tool)?;
-        let path = shim_path(&layout.shims, name);
-        out.push(ShimFile {
-            name: name.clone(),
-            path,
-            tool: Some(*tool),
-            exists: true,
-        });
     }
     // 工具全部卸载后留下的空壳要收掉，改名让位留下的旧模板也一样。
     for entry in std::fs::read_dir(&layout.shims).into_iter().flatten().flatten() {
@@ -216,11 +237,11 @@ pub fn sync_all() -> Result<Vec<ShimFile>> {
         }
         // `node.old-时间戳` 整体当成文件名看：只按 file_stem 判会把它读成 "node"，
         // 于是误认为还是当前 shim，永远清不掉。
-        if full.contains(".old-") || !wanted.iter().any(|(n, _)| n == &stem) {
+        if full.contains(".old-") || !wanted.iter().any(|file| file.path == path) {
             let _ = remove_place(&path);
         }
     }
-    Ok(out)
+    Ok(wanted)
 }
 
 /// 只读检查，不因打开程序而生成转发文件。只检查已安装工具。
@@ -236,11 +257,16 @@ fn missing_in(bin: &Path, shims: &Path, registry: &Registry) -> Vec<String> {
     if SHIM_BLOB.len() > 1024 { required.push(bin.join(forward_file_name())); }
     for plugin in Plugin::all() {
         if !registry.list(plugin.id()).is_empty() {
-            required.extend(plugin.shims().iter().map(|s| shim_path(shims, &s.name)));
+            for spec in plugin.shims() {
+                required.extend(shim_files(shims, &spec.name, plugin.id()).into_iter().map(|f| f.path));
+            }
         }
     }
     required.into_iter().filter(|p| {
-        if SHIM_BLOB.len() > 1024 {
+        if cfg!(windows) && p.extension().is_some_and(|ext| ext == "cmd") {
+            let name = p.file_stem().and_then(|s| s.to_str()).unwrap_or_default();
+            std::fs::read(p).ok().as_deref() != Some(batch_wrapper(name).as_bytes())
+        } else if SHIM_BLOB.len() > 1024 {
             std::fs::read(p).ok().as_deref() != Some(SHIM_BLOB)
         } else {
             !p.metadata().map(|m| m.is_file() && m.len() > 1024).unwrap_or(false)
@@ -271,8 +297,20 @@ mod repair_tests {
         let mut installed = registry;
         installed.put(super::super::records::Record { tool: ToolId::Deno, version: "2.0.0".into(), ..Default::default() });
         let deno = shim_path(&shims, "deno");
-        assert_eq!(missing_in(&bin, &shims, &installed), vec![deno.display().to_string()]);
+        let deno_cmd = shims.join("deno.cmd");
+        let expected: Vec<_> = shim_files(&shims, "deno", ToolId::Deno)
+            .into_iter()
+            .map(|f| f.path.display().to_string())
+            .collect();
+        assert_eq!(missing_in(&bin, &shims, &installed), expected);
         std::fs::write(&deno, bytes).unwrap();
+        assert_eq!(missing_in(&bin, &shims, &installed), expected[1..]);
+        if cfg!(windows) {
+            place_batch(&deno_cmd, "deno").unwrap();
+            std::fs::write(&deno_cmd, b"broken").unwrap();
+            assert_eq!(missing_in(&bin, &shims, &installed), expected[1..]);
+            place_batch(&deno_cmd, "deno").unwrap();
+        }
         assert!(missing_in(&bin, &shims, &installed).is_empty());
         std::fs::write(&deno, b"broken").unwrap();
         assert_eq!(missing_in(&bin, &shims, &installed), vec![deno.display().to_string()]);
@@ -294,17 +332,8 @@ pub fn list() -> Result<Vec<ShimFile>> {
     let mut out = Vec::new();
     for plugin in Plugin::all() {
         for spec in plugin.shims() {
-            let path = shim_path(&layout.shims, &spec.name);
-            out.push(ShimFile {
-                name: spec.name,
-                path,
-                tool: Some(plugin.id()),
-                exists: false,
-            });
+            out.extend(shim_files(&layout.shims, &spec.name, plugin.id()));
         }
-    }
-    for item in &mut out {
-        item.exists = item.path.is_file();
     }
     Ok(out)
 }
@@ -325,7 +354,7 @@ pub fn wipe() -> Result<usize> {
 }
 
 /// 在 shim 目录里留一份自名字的可执行文件，供终端脚本和命令行直接调用：
-/// `envswitch-shim explain`、提权时也是它被拿去写系统 PATH。
+/// 例如终端集成会调用 `envswitch-shim explain`。
 pub fn ensure_cli_copy() -> Result<PathBuf> {
     let layout = paths::layout()?;
     let dst = layout.shims.join(SHIM_BIN_NAME);
@@ -363,6 +392,19 @@ fn place(src: &Path, dst: &Path) -> Result<()> {
         })
     })
         .map_err(|e| Error::Io(format!("生成 {} 失败：{e}", dst.display())))
+}
+
+fn place_batch(dst: &Path, name: &str) -> Result<()> {
+    let contents = batch_wrapper(name);
+    if std::fs::read(dst).ok().as_deref() == Some(contents.as_bytes()) {
+        return Ok(());
+    }
+    let tmp = dst.with_file_name(format!(".{name}.cmd.new-{}", util::timestamp()));
+    let result = std::fs::write(&tmp, contents).and_then(|_| std::fs::rename(&tmp, dst));
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    result.map_err(|e| Error::Io(format!("生成 {} 失败：{e}", dst.display())))
 }
 
 fn remove_place(path: &Path) -> Result<()> {

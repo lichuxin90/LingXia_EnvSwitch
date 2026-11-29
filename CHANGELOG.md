@@ -7,6 +7,17 @@
 
 ---
 
+## [0.2.1] - 2026-11-29
+
+- **Windows 应用兼容**：首页检测 CC Switch、VS Code、Cursor 和 Windsurf。「环境与终端 → 应用兼容」支持手动添加其他 `.exe`。每个应用可指定已安装的运行时版本，也可沿用项目和全局设置。保存后先完全退出应用，再从灵匣兼容启动。
+- **命令转发**：Windows 增加 `.cmd` 入口，兼容通过 PATH 调用 `npm.cmd` 的程序。兼容启动的应用及其子进程优先使用灵匣的转发目录。npm 子脚本沿用该次调用选中的 Node.js 版本，`envswitch-shim status` 会显示应用实际指定的版本。
+- **PATH 与权限**：Windows 的 PATH 写入和备份恢复限于当前用户。已存在的系统级转发条目仍可由管理员在「环境与终端」单独摘除。兼容启动要求以普通权限运行灵匣。
+- **解压与卸载**：加强 TAR 解压和安装时的路径及链接检查，防止文件写出目标目录。修复卸载嵌套目录后误报失败的问题，卸载和重置会清理已移除版本的登记记录。
+
+兼容启动适用于通过 PATH 查找运行时的调用。应用使用内置运行时、固定绝对路径或 WSL 时，版本仍由对应应用配置。
+
+---
+
 ## [0.1.9] - 2026-11-20
 
 - 开机自启不再把主界面弹出来抢焦点，直接缩进托盘后台跑；守护重启也走后台。点托盘或手动开程序才出界面，设置里的开机启动开关照旧生效。
@@ -66,6 +77,17 @@
 ---
 
 ## English
+
+### [0.2.1] - 2026-11-29
+
+- **Windows app compatibility**: The home page detects CC Switch, VS Code, Cursor, and Windsurf. Add other `.exe` files under Environment & Terminal → App compatibility. Each app can select an installed runtime version or follow project and global settings. After saving, quit the app fully and launch it from EnvSwitch.
+- **Command forwarding**: Windows now provides `.cmd` entry points for programs that look up commands like `npm.cmd` through PATH. Compatible launches give EnvSwitch forwarders priority in the app and its child processes. npm scripts use the same Node.js version as npm, and `envswitch-shim status` reports the version selected for the app.
+- **PATH and permissions**: Windows PATH changes and backup restores apply to the current user. Administrators can still remove an existing system-wide forwarder entry under Environment & Terminal. Compatible launches require EnvSwitch to run with standard permissions.
+- **Extraction and uninstall**: TAR extraction and installation now check that paths and links stay within the destination. Fixed false failures after deleting nested directories. Uninstall and reset clear the records for removed versions.
+
+Compatible launches apply to commands that resolve runtimes through PATH. Apps with bundled runtimes, fixed absolute paths, or WSL use their own runtime settings.
+
+---
 
 ### [0.1.9] - 2026-11-20
 

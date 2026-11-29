@@ -4,6 +4,18 @@
 import type { MsgKey } from "./zh-CN";
 
 export const en: Record<MsgKey, string> = {
+  "compat.title": "App compatibility",
+  "compat.detected": "Detected {name}. Compatible launch is available.",
+  "compat.add": "Add app",
+  "compat.chooseExe": "Choose the app’s .exe file.",
+  "compat.configure": "Configure runtimes",
+  "compat.remove": "Remove profile",
+  "compat.removeConfirm": "Remove the compatibility profile for {name}?",
+  "compat.launch": "Launch with EnvSwitch",
+  "compat.follow": "Use project or global settings",
+  "compat.restart": "Fully quit any running instance, including its tray process, before launching.",
+  "compat.save": "Save profile",
+  "compat.enable": "Enable compatibility",
   "window.website": "Open the EnvSwitch website",
   "window.drag": "Drag window; double-click to maximize or restore",
   "window.minimize": "Minimize",

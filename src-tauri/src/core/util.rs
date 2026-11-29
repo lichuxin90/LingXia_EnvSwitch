@@ -102,44 +102,32 @@ pub fn dir_size(path: &Path) -> u64 {
 
 /// 删除尽力而为：卸载时个别文件被占用不该让整个卸载失败。
 pub fn remove_tree(path: &Path) -> (usize, Vec<String>) {
-    let mut failed = Vec::new();
-    let mut removed = 0usize;
-    fn walk(p: &Path, failed: &mut Vec<String>, removed: &mut usize) {
-        let Ok(entries) = std::fs::read_dir(p) else {
-            failed.push(p.display().to_string());
-            return;
-        };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.is_dir() && !path.is_symlink() {
-                walk(&path, failed, removed);
-            }
-            match std::fs::remove_file(&path) {
-                Ok(_) => *removed += 1,
-                Err(_) => failed.push(path.display().to_string()),
+    let result = std::fs::symlink_metadata(path).and_then(|metadata| {
+        if metadata.is_dir() {
+            // The standard implementation removes directory links without following them.
+            return std::fs::remove_dir_all(path);
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::FileTypeExt;
+            if metadata.file_type().is_symlink_dir() {
+                return std::fs::remove_dir(path);
             }
         }
-        match std::fs::remove_dir(p) {
-            Ok(_) => *removed += 1,
-            Err(e) => failed.push(format!("{}（{}）", p.display(), e)),
-        }
+        std::fs::remove_file(path)
+    });
+    match result {
+        Ok(()) => (1, Vec::new()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound && !path.exists() => (0, Vec::new()),
+        Err(e) => (0, vec![format!("{}（{e}）", path.display())]),
     }
-    if path.is_dir() {
-        walk(path, &mut failed, &mut removed);
-    } else if path.exists() {
-        match std::fs::remove_file(path) {
-            Ok(_) => removed += 1,
-            Err(e) => failed.push(format!("{}（{e}）", path.display())),
-        }
-    }
-    (removed, failed)
 }
 
 pub fn remove_tree_strict(path: &Path) -> Result<()> {
-    let (removed, failed) = remove_tree(path);
+    let (_, failed) = remove_tree(path);
     if !failed.is_empty() {
         return Err(Error::Io(format!(
-            "有 {} 项没能删掉（前几项：{}），可能正被进程占用；已删掉 {removed} 项",
+            "有 {} 项没能删掉（{}），可能正被进程占用",
             failed.len(),
             failed[..failed.len().min(3)].join("、")
         )));
@@ -216,6 +204,18 @@ pub fn timestamp() -> String {
 mod tests {
     use super::strip_verbatim;
     use std::path::{Path, PathBuf};
+
+    #[test]
+    fn removing_nested_directories_does_not_report_deleted_children_as_errors() {
+        let root = std::env::temp_dir().join(format!("envswitch-remove-test-{}", std::process::id()));
+        std::fs::create_dir(&root).unwrap();
+        let nested = root.join("lib").join("packages");
+        std::fs::create_dir_all(&nested).unwrap();
+        std::fs::write(nested.join("dummy.txt"), b"runtime").unwrap();
+        super::remove_tree_strict(&root).unwrap();
+        assert!(!root.exists());
+        super::remove_tree_strict(&root).unwrap();
+    }
 
     #[test]
     fn 逐字路径前缀去掉后才是能外发的写法() {

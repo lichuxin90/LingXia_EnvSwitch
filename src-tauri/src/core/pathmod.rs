@@ -4,12 +4,14 @@ use serde::{Deserialize, Serialize};
 
 use super::error::{Error, Result};
 use super::model::{BackupKind, PathBackup, PathScope, PathStatus};
-use super::{paths, settings, shim, util};
+use super::{paths, settings, util};
 
 const ENV_KEY_USER: &str = "Environment";
 const ENV_KEY_SYSTEM: &str = r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment";
 const BACKUP_PREFIX: &str = "path-";
 const MAX_BACKUPS: usize = 20;
+#[cfg(windows)]
+const SYSTEM_WRITE_DISABLED: &str = "Windows 仅支持写入当前用户的 PATH。旧的系统级条目可用管理员权限摘除。";
 
 /// 改动前留下的完整快照，回滚靠它。
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -53,14 +55,14 @@ pub fn status(scope: PathScope) -> Result<PathStatus> {
         .filter(|b| b.scope == scope)
         .collect::<Vec<_>>();
     let note = match scope {
-        PathScope::System if !is_elevated() && cfg!(windows) => {
-            Some("改整台电脑的 PATH 需要你点一次授权".to_string())
-        }
+        #[cfg(windows)]
+        PathScope::System => Some(SYSTEM_WRITE_DISABLED.to_string()),
+        #[cfg(not(windows))]
         PathScope::System if found.is_some() && found != Some(0) => {
             Some("转发目录在 PATH 里但没排在最前，别的工具可能抢先".to_string())
         }
         PathScope::User if found.is_some() && position != Some(0) => Some(format!(
-            "整台电脑的 PATH 里有 {lead} 个目录排在前面，终端里可能先撞上别的版本；要抢第一请把生效范围改成整台电脑"
+            "整台电脑的 PATH 里有 {lead} 个目录排在前面，终端里可能先找到别的版本"
         )),
         _ => None,
     };
@@ -91,6 +93,10 @@ pub fn read_raw(scope: PathScope) -> Result<String> {
 
 /// 把 shim 目录放进 PATH，默认排最前。改之前一定先备份原值。
 pub fn apply(scope: PathScope) -> Result<PathStatus> {
+    #[cfg(windows)]
+    if scope == PathScope::System {
+        return Err(Error::Unsupported(SYSTEM_WRITE_DISABLED.into()));
+    }
     let layout = paths::layout()?;
     let cfg = settings::Settings::load()?;
     let priority = cfg.shim_priority;
@@ -104,6 +110,11 @@ pub fn apply(scope: PathScope) -> Result<PathStatus> {
 /// 只把 shim 目录从 PATH 里摘掉，其他条目原样保留。
 pub fn withdraw(scope: PathScope) -> Result<PathStatus> {
     let layout = paths::layout()?;
+    #[cfg(windows)]
+    if scope == PathScope::System {
+        withdraw_system(&layout.shims)?;
+        return status(scope);
+    }
     let raw = read_raw(scope)?;
     let new_raw = removed(&raw, &layout.shims);
     if new_raw == raw {
@@ -112,6 +123,31 @@ pub fn withdraw(scope: PathScope) -> Result<PathStatus> {
     write(scope, &raw, &new_raw)?;
     adopt_own_process(scope, &new_raw);
     status(scope)
+}
+
+#[cfg(windows)]
+fn withdraw_system(shim_dir: &Path) -> Result<()> {
+    use winreg::enums::{HKEY_LOCAL_MACHINE, KEY_READ, KEY_SET_VALUE};
+    use winreg::RegKey;
+
+    let (raw, _) = read_registry(PathScope::System)?;
+    if removed(&raw, shim_dir) == raw {
+        return Ok(());
+    }
+    if !is_elevated() {
+        return Err(Error::Permission("请以管理员身份打开灵匣，再摘除现有的系统级转发目录。".into()));
+    }
+    let key = RegKey::predef(HKEY_LOCAL_MACHINE)
+        .open_subkey_with_flags(ENV_KEY_SYSTEM, KEY_READ | KEY_SET_VALUE)
+        .map_err(|e| Error::Permission(format!("打不开系统环境变量：{e}")))?;
+    let (raw, expand) = read_registry(PathScope::System)?;
+    let updated = removed(&raw, shim_dir);
+    if updated != raw {
+        set_reg(&key, &updated, expand)?;
+        broadcast();
+        adopt_own_process(PathScope::System, &updated);
+    }
+    Ok(())
 }
 
 /// 在原值开头或结尾加上 shim 目录，其余一个字都不动。
@@ -189,18 +225,7 @@ fn write_now(scope: PathScope, raw: &str) -> Result<()> {
                 .map_err(|e| Error::Io(format!("打不开当前用户的环境变量：{e}")))?;
             set_reg(&key, raw, expand)?;
         }
-        PathScope::System => {
-            if is_elevated() {
-                use winreg::enums::{HKEY_LOCAL_MACHINE, KEY_READ, KEY_SET_VALUE};
-                use winreg::RegKey;
-                let key = RegKey::predef(HKEY_LOCAL_MACHINE)
-                    .open_subkey_with_flags(ENV_KEY_SYSTEM, KEY_READ | KEY_SET_VALUE)
-                    .map_err(|e| Error::Permission(format!("打不开系统环境变量：{e}")))?;
-                set_reg(&key, raw, expand)?;
-            } else {
-                return raise_and_write(raw);
-            }
-        }
+        PathScope::System => return Err(Error::Unsupported(SYSTEM_WRITE_DISABLED.into())),
     }
     broadcast();
     Ok(())
@@ -248,66 +273,6 @@ fn read_registry(scope: PathScope) -> Result<(String, bool)> {
     Ok((raw, value.vtype == winreg::enums::RegType::REG_EXPAND_SZ))
 }
 
-/// 系统级 PATH 要管理员：让自己那个控制台小程序提权去写，写完轮询确认。
-#[cfg(windows)]
-fn raise_and_write(raw: &str) -> Result<()> {
-    let layout = paths::layout()?;
-    let bin = shim::shim_bin()?;
-    let payload = layout.tmp.join(format!("path-apply-{}.json", util::timestamp()));
-    #[derive(Serialize)]
-    #[serde(rename_all = "camelCase")]
-    struct Payload<'a> {
-        raw: &'a str,
-        expand: bool,
-    }
-    util::write_json(
-        &payload,
-        &Payload { raw, expand: true },
-    )?;
-
-    let args = format!("path-apply \"{}\"", payload.display());
-    if !request_elevation(&bin, &args) {
-        return Err(Error::Permission(
-            "授权窗口被关掉了，系统 PATH 没有改动".to_string(),
-        ));
-    }
-    // 等提权进程落地；用户在 UAC 里点否就永远等不到。
-    for _ in 0..60 {
-        std::thread::sleep(std::time::Duration::from_millis(500));
-        if let Ok((current, _)) = read_registry(PathScope::System) {
-            if current == raw {
-                let _ = std::fs::remove_file(&payload);
-                broadcast();
-                return Ok(());
-            }
-        }
-    }
-    let _ = std::fs::remove_file(&payload);
-    Err(Error::Permission(
-        "等了半分钟系统 PATH 还没变，多半是授权没点".to_string(),
-    ))
-}
-
-#[cfg(windows)]
-pub fn request_elevation(exe: &Path, args: &str) -> bool {
-    use windows_sys::Win32::UI::Shell::ShellExecuteW;
-    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOW;
-    let exe_w = to_wide(&exe.to_string_lossy());
-    let args_w = to_wide(args);
-    let verb_w = to_wide("runas");
-    let ret = unsafe {
-        ShellExecuteW(
-            std::ptr::null_mut(),
-            verb_w.as_ptr(),
-            exe_w.as_ptr(),
-            args_w.as_ptr(),
-            std::ptr::null(),
-            SW_SHOW,
-        )
-    };
-    ret as isize > 32
-}
-
 #[cfg(windows)]
 pub fn broadcast() {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -331,41 +296,6 @@ pub fn broadcast() {
 #[cfg(windows)]
 fn to_wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
-}
-
-/// 供 CLI 提权分支调用：把 JSON 里的值写进系统 PATH。
-pub fn apply_from_file(path: &Path) -> Result<()> {
-    #[derive(Deserialize)]
-    #[serde(rename_all = "camelCase")]
-    struct Payload {
-        raw: String,
-        #[serde(default = "default_true")]
-        expand: bool,
-    }
-    fn default_true() -> bool {
-        true
-    }
-    let text = std::fs::read_to_string(path)
-        .map_err(|e| Error::Io(format!("读不到要写入的 PATH 文件：{e}")))?;
-    let payload: Payload = serde_json::from_str(&text)?;
-    #[cfg(windows)]
-    {
-        use winreg::enums::{HKEY_LOCAL_MACHINE, KEY_READ, KEY_WRITE};
-        use winreg::RegKey;
-        let key = RegKey::predef(HKEY_LOCAL_MACHINE)
-            .open_subkey_with_flags(ENV_KEY_SYSTEM, KEY_READ | KEY_WRITE)
-            .map_err(|e| {
-                Error::Permission(format!("这次运行没有管理员权限，写不了系统 PATH：{e}"))
-            })?;
-        set_reg(&key, &payload.raw, payload.expand)?;
-        broadcast();
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = payload;
-        return Err(Error::Unsupported("这台机器不用提权写 PATH".to_string()));
-    }
-    Ok(())
 }
 
 #[cfg(not(windows))]
@@ -468,23 +398,20 @@ pub fn list_backups() -> Result<Vec<PathBackup>> {
 
 /// 一键回滚到某个备份。scope 由备份自己记着，避免把用户级内容写进系统级。
 pub fn restore(id: &str) -> Result<PathStatus> {
+    if !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
+        return Err(Error::Config("PATH 备份编号无效".into()));
+    }
     let layout = paths::layout()?;
     let file = layout.backups.join(format!("{BACKUP_PREFIX}{id}.json"));
     let b: BackupFile = util::read_json_opt(&file)?
         .ok_or_else(|| Error::NotFound(format!("备份 {id} 的文件不在了")))?;
+    #[cfg(windows)]
+    if b.scope == PathScope::System {
+        return Err(Error::Unsupported(SYSTEM_WRITE_DISABLED.into()));
+    }
     let current = read_raw(b.scope)?;
     // 回滚本身也要留痕，否则连续回滚两次就找不回来。
     backup(b.scope, &current)?;
-    #[cfg(windows)]
-    {
-        let raw = b.raw.clone();
-        if b.scope == PathScope::System && !is_elevated() {
-            raise_and_write(&raw)?;
-        } else {
-            write_now(b.scope, &raw)?;
-        }
-    }
-    #[cfg(not(windows))]
     write_now(b.scope, &b.raw)?;
     adopt_own_process(b.scope, &b.raw);
     status(b.scope)
@@ -496,6 +423,10 @@ pub fn restore(id: &str) -> Result<PathStatus> {
 /// 恢复它等于把刚要收走的东西又摆回 PATH。值和现状已经一样时返回 None，
 /// 让调用方走"只摘自己那一段"，不必为了写回一模样的字符串再弹一次广播。
 pub fn withdraw_via_backup(scope: PathScope) -> Result<Option<String>> {
+    #[cfg(windows)]
+    if scope == PathScope::System {
+        return Ok(None);
+    }
     let layout = paths::layout()?;
     let current = read_raw(scope)?;
     let mut snapshots: Vec<(String, String)> = Vec::new();

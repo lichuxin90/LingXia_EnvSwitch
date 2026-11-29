@@ -126,6 +126,9 @@ impl Settings {
     pub fn load() -> Result<Self> {
         let layout = paths::layout()?;
         let mut s = util::read_json_or(&layout.config_path(SETTINGS_FILE), Self::default)?;
+        if cfg!(windows) {
+            s.path_scope = PathScope::User;
+        }
         if s.sources.is_empty() {
             s.sources = Self::default().sources;
         }

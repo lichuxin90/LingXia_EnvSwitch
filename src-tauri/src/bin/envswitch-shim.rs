@@ -12,7 +12,7 @@ use envswitch_lib::core::model::{Resolution, ResolutionSource, ToolId};
 use envswitch_lib::core::records::Registry;
 use envswitch_lib::core::settings::Settings;
 use envswitch_lib::core::tool::Plugin;
-use envswitch_lib::core::{console, hook, install, paths, pathmod, shim, toolversions};
+use envswitch_lib::core::{compat, console, hook, install, paths, pathmod, shim, toolversions};
 
 const EXIT_NOT_FOUND: u8 = 127;
 
@@ -31,7 +31,7 @@ fn main() -> ExitCode {
     };
     let code = match name.as_str() {
         "" => fail(&Error::Detail("认不出自己的文件名".to_string())),
-        // 数据目录 bin/ 里释放出来的模板叫 envswitch-forward，提权写系统 PATH 用的就是它。
+        // 数据目录 bin/ 里释放出来的模板也支持 CLI 命令。
         "envswitch-shim" | shim::FORWARD_STEM => run_cli(&rest),
         _ => run_forward(&name, &rest),
     };
@@ -70,7 +70,11 @@ fn run_forward(name: &str, args: &[String]) -> u8 {
         Ok(d) => d,
         Err(e) => return fail(&e),
     };
-    let res = toolversions::resolve_with(&settings, &registry, tool, &cwd);
+    let app_versions = match read_app_versions() {
+        Ok(versions) => versions,
+        Err(e) => return fail(&e),
+    };
+    let (res, pinned) = resolve_command(&settings, &registry, tool, &cwd, app_versions.as_ref());
     let Some(version) = res.version else {
         eprintln!("EnvSwitch：{} 还没有可用的版本。", tool.display());
         if let Some(note) = res.note {
@@ -78,6 +82,9 @@ fn run_forward(name: &str, args: &[String]) -> u8 {
         }
         return EXIT_NOT_FOUND;
     };
+    if pinned && res.exec_path.is_none() {
+        return fail(&Error::NotInstalled(tool.display().into(), version));
+    }
     let fwd = if name == "composer" {
         let Some(phar) = find_composer_phar() else {
             eprintln!("EnvSwitch：没有在 PATH 中找到 Composer（composer.phar）；请先安装 Composer 并重试。");
@@ -96,6 +103,17 @@ fn run_forward(name: &str, args: &[String]) -> u8 {
         .stdin(Stdio::inherit())
         .stdout(Stdio::inherit())
         .stderr(Stdio::inherit());
+    if let Some(mut versions) = app_versions
+        && matches!(name, "npm" | "npx")
+    {
+        // npm lifecycle scripts can run from a different directory than the caller.
+        // Keep their Node version aligned with the one running the npm CLI.
+        versions.insert(ToolId::Node, version);
+        match serde_json::to_string(&versions) {
+            Ok(value) => { command.env(compat::VERSIONS_ENV, value); }
+            Err(e) => return fail(&Error::from(e)),
+        }
+    }
     if let Err(e) = configure_package_sources(&mut command, name, tool, args, &settings, &fwd) {
         return fail(&e);
     }
@@ -110,6 +128,59 @@ fn run_forward(name: &str, args: &[String]) -> u8 {
             fwd.program.display()
         ))),
     }
+}
+
+fn read_app_versions() -> Result<Option<compat::Versions>> {
+    match std::env::var(compat::VERSIONS_ENV) {
+        Ok(value) => serde_json::from_str(&value)
+            .map(Some)
+            .map_err(|e| Error::Config(format!("应用运行时配置无效：{e}"))),
+        Err(std::env::VarError::NotPresent) => Ok(None),
+        Err(e) => Err(Error::Config(format!("应用运行时配置无效：{e}"))),
+    }
+}
+
+fn resolve_command(
+    settings: &Settings,
+    registry: &Registry,
+    tool: ToolId,
+    cwd: &Path,
+    app_versions: Option<&compat::Versions>,
+) -> (Resolution, bool) {
+    let Some(version) = app_versions.and_then(|versions| versions.get(&tool)) else {
+        return (toolversions::resolve_with(settings, registry, tool, cwd), false);
+    };
+    let exec_path = registry.find(tool, version)
+        .filter(|record| record.usable())
+        .map(|record| record.exec_path.clone());
+    let note = exec_path.is_none().then(|| format!("应用指定的 {version} 不可用，请更新兼容配置"));
+    (Resolution {
+        tool,
+        version: Some(version.clone()),
+        source: ResolutionSource::None,
+        found_in: None,
+        exec_path,
+        note,
+    }, true)
+}
+
+#[cfg(test)]
+#[test]
+fn command_resolution_reports_missing_app_pin_instead_of_switching_to_global() {
+    let mut registry = Registry::default();
+    registry.defaults.insert("node".into(), "24.22.1".into());
+    let app_versions = [(ToolId::Node, "22.23.5".into())].into();
+    let (res, pinned) = resolve_command(
+        &Settings::default(),
+        &registry,
+        ToolId::Node,
+        Path::new(""),
+        Some(&app_versions),
+    );
+    assert!(pinned);
+    assert_eq!(res.version.as_deref(), Some("22.23.5"));
+    assert!(res.exec_path.is_none());
+    assert!(res.note.is_some());
 }
 
 fn find_composer_phar() -> Option<PathBuf> {
@@ -260,7 +331,6 @@ fn run_cli(args: &[String]) -> u8 {
         "use" => use_project(tail),
         "unuse" => unuse_project(tail),
         "global" => global(tail),
-        "path-apply" => apply_path(tail),
         "shims" => sync_shims(tail),
         "hooks" => hooks(tail),
         "version" | "-v" | "--version" => {
@@ -294,12 +364,13 @@ fn explain(cwd: &Path, override_dir: Option<&Path>) -> Result<u8> {
     let dir = override_dir.map(PathBuf::from).unwrap_or_else(|| cwd.to_path_buf());
     let settings = Settings::load()?;
     let registry = Registry::load()?;
+    let app_versions = read_app_versions()?;
     if settings.lock_global && toolversions::find_declaration_dir(&dir).is_some() {
         println!("EnvSwitch：全局锁定已开启，本目录的版本声明暂不生效（设置里可以关掉）");
         return Ok(0);
     }
     for tool in ToolId::ALL {
-        let res = toolversions::resolve_with(&settings, &registry, tool, &dir);
+        let (res, _) = resolve_command(&settings, &registry, tool, &dir, app_versions.as_ref());
         if res.source != ResolutionSource::ProjectFile {
             continue;
         }
@@ -320,6 +391,7 @@ fn status() -> Result<u8> {
     let settings = Settings::load()?;
     let layout = paths::layout()?;
     let registry = Registry::load()?;
+    let app_versions = read_app_versions()?;
     println!("数据目录：{}", layout.root.display());
     println!("转发目录：{}", layout.shims.display());
     // 名次分两头说：当前终端这份 PATH 才是这条命令真正会撞上的顺序，
@@ -349,12 +421,12 @@ fn status() -> Result<u8> {
     );
     let cwd = current_dir_or_default();
     for tool in ToolId::ALL {
-        let res = toolversions::resolve_with(&settings, &registry, tool, &cwd);
+        let (res, pinned) = resolve_command(&settings, &registry, tool, &cwd, app_versions.as_ref());
         println!(
             "{}：{}（{}）",
             tool.display(),
             res.version.clone().unwrap_or_else(|| "没有可用版本".to_string()),
-            source_label(&res)
+            if pinned { "应用兼容配置".into() } else { source_label(&res) }
         );
         if let Some(exec) = &res.exec_path {
             println!("  可执行文件：{}", exec.display());
@@ -443,15 +515,6 @@ fn global(tail: &[String]) -> Result<u8> {
     if let Some(n) = note {
         println!("{n}");
     }
-    Ok(0)
-}
-
-/// 提权分支：界面里选了"整台电脑"后，系统 PATH 由这个控制台程序代写。
-fn apply_path(tail: &[String]) -> Result<u8> {
-    let raw = tail
-        .first()
-        .ok_or_else(|| Error::Detail("path-apply 需要一个参数文件".to_string()))?;
-    pathmod::apply_from_file(Path::new(raw))?;
     Ok(0)
 }
 

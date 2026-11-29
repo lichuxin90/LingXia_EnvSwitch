@@ -439,6 +439,23 @@ fn install_hit(spec: &Spec) -> Option<PathBuf> {
     registry_hit(spec.needle).or_else(|| program_hit(spec.program))
 }
 
+#[cfg(windows)]
+pub(crate) fn locate_program(names: &[&str], directories: &[&str], exe: &str) -> Option<PathBuf> {
+    if let Some(path) = registry_hit(names).map(|dir| dir.join(exe)).filter(|p| p.is_file()) {
+        return Some(path);
+    }
+    let mut roots = program_roots();
+    if let Some(local) = dirs::data_local_dir() {
+        roots.push(local.join("Programs"));
+        roots.push(local);
+    }
+    roots.into_iter()
+        .flat_map(|root| directories.iter().map(move |dir| root.join(dir).join(exe)))
+        .chain(std::env::var_os("PATH").iter().flat_map(|path| std::env::split_paths(path))
+            .filter(|dir| dir.is_absolute()).map(|dir| dir.join(exe)).collect::<Vec<_>>())
+        .find(|path| path.is_file())
+}
+
 /// 配置目录：家目录、Roaming、LocalAppData、Store 应用目录挨个试。
 fn config_hit(spec: &Spec) -> Option<PathBuf> {
     dirs::home_dir()

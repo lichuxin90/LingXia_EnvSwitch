@@ -1,5 +1,6 @@
 <script lang="ts">
   import ExternalRuntimes from "$lib/components/ExternalRuntimes.svelte";
+  import AppCompatibility from "$lib/components/AppCompatibility.svelte";
   import { ChevronDown, RotateCcw, ScanSearch, ShieldAlert, Sparkles, TriangleAlert, Wand } from "@lucide/svelte";
   import Badge from "$lib/components/Badge.svelte";
   import Button from "$lib/components/Button.svelte";
@@ -55,6 +56,7 @@
   const userStatus = $derived(app.paths.find((p) => p.scope === "user") ?? null);
   const systemStatus = $derived(app.paths.find((p) => p.scope === "system") ?? null);
   const activeScope = $derived(app.settings?.pathScope ?? "user");
+  const windows = $derived(app.boot?.platform === "windows");
 
   async function openPreview(): Promise<void> {
     try {
@@ -85,6 +87,7 @@
   </header>
 
   <div class="space-y-5 px-6 py-5">
+    {#if app.boot?.platform === "windows"}<AppCompatibility />{/if}
     <ExternalRuntimes />
     {#if !app.boot?.elevated}
       <p class="flex items-start gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
@@ -108,9 +111,11 @@
                   {#if st.latestBackup}{t("env.lastBackup", { time: shortTime(st.latestBackup) })}{/if}
                 </span>
                 <div class="ml-auto flex gap-1">
-                  <Button size="sm" variant="outline" onclick={() => void app.pathApply(st.scope)}>
-                    {st.installed ? t("env.writeAgain") : t("env.writeIn")}
-                  </Button>
+                  {#if !windows || st.scope === "user"}
+                    <Button size="sm" variant="outline" onclick={() => void app.pathApply(st.scope)}>
+                      {st.installed ? t("env.writeAgain") : t("env.writeIn")}
+                    </Button>
+                  {/if}
                   <Button size="sm" variant="danger" disabled={!st.installed} onclick={() => void app.pathWithdraw(st.scope)}>
                     {t("env.withdraw")}
                   </Button>
@@ -138,7 +143,7 @@
               )}
           />
         </Field>
-        <div class="pt-3">
+        {#if !windows}<div class="pt-3">
           <p class="flex items-center gap-1.5 text-sm font-medium">
             {t("env.scopeTitle")}
             <Hint text={t("env.scopeDesc")} />
@@ -154,7 +159,7 @@
             ]}
             onchange={(next) => void app.patch({ pathScope: next as PathScope }, t("env.scopeChanged"))}
           />
-        </div>
+        </div>{/if}
         <Field label={t("env.autoSwitchField")} hint={t("env.autoSwitchHint")}>
           <Switch
             label={t("env.autoSwitchLabel")}
@@ -279,10 +284,12 @@
               <span class="w-16 shrink-0 text-muted-foreground">{t("env.backupEntries", { n: b.entryCount })}</span>
               <span class="min-w-0 flex-1 truncate text-muted-foreground">{b.preview.join(" | ")}</span>
               <span class="mono shrink-0 text-muted-foreground">{shortTime(b.createdAt)}</span>
-              <Button size="sm" variant="outline" onclick={() => void app.pathRestore(b.id)}>
-                <RotateCcw class="size-3.5" />
-                {t("env.backupRestore")}
-              </Button>
+              {#if !windows || b.scope === "user"}
+                <Button size="sm" variant="outline" onclick={() => void app.pathRestore(b.id)}>
+                  <RotateCcw class="size-3.5" />
+                  {t("env.backupRestore")}
+                </Button>
+              {/if}
             </li>
           {/each}
         </ul>

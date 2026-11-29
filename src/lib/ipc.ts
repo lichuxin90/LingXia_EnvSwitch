@@ -6,6 +6,8 @@ import type {
   Adopted,
   AiClient,
   Boot,
+  CompatibleApp,
+  CompatibilityStatus,
   DataRootCandidate,
   DirContext,
   ForeignRuntime,
@@ -109,6 +111,11 @@ export const api = {
   shimSync: () => invoke<ShimFile[]>("shim_sync"),
 
   envScan: () => invoke<ScanReport>("env_scan"),
+  compatibilityStatus: () => invoke<CompatibilityStatus>("compat_status"),
+  saveCompatibleApp: (profile: CompatibleApp) => invoke<void>("compat_save", { profile }),
+  removeCompatibleApp: (exe: string) => invoke<void>("compat_remove", { exe }),
+  launchCompatibleApp: (exe: string) => invoke<void>("compat_launch", { exe }),
+  pickCompatibleExe: () => invoke<string | null>("compat_pick_exe"),
   foreignOf: async (): Promise<ForeignRuntime[]> => (await api.envScan()).foreign,
 
   hookStatus: () => invoke<HookStatus[]>("hook_status"),

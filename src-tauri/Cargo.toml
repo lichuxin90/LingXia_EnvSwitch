@@ -1,6 +1,6 @@
 [package]
 name = "envswitch"
-version = "0.1.9"
+version = "0.2.1"
 description = "灵匣·EnvSwitch 多语言运行时版本管理器"
 authors = ["李初心"]
 edition = "2024"
@@ -74,6 +74,8 @@ winreg = "0.56"
 windows-sys = { version = "0.61", features = [
   "Win32_Foundation",
   "Win32_System_Console",
+  "Win32_System_Diagnostics_ToolHelp",
+  "Win32_System_Threading",
   "Win32_UI_Shell",
   "Win32_UI_WindowsAndMessaging",
 ] }

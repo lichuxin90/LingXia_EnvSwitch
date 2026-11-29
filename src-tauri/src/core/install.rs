@@ -185,8 +185,12 @@ pub fn place_from_archive(
     let mut registry = Registry::load()?;
 
     emit(on_event, job, JobPhase::Extracting, total, None);
-    archive::extract(archive_path, staging)
-        .map_err(|e| e.with_detail(format!("解压 {}", archive_path.display())))?;
+    std::fs::create_dir_all(&layout.tmp)?;
+    std::fs::create_dir(staging)?;
+    if let Err(e) = archive::extract(archive_path, staging) {
+        let _ = util::remove_tree(staging);
+        return Err(e.with_detail(format!("解压 {}", archive_path.display())));
+    }
 
     let payload_root = archive::locate_payload_root(staging, &plugin.payload_markers())
         .ok_or_else(|| {
@@ -332,7 +336,7 @@ pub fn uninstall(tool: ToolId, version: &str, purge: bool) -> Result<String> {
     if record.referenced || !purge {
         // 引用型版本的文件在用户自己装的位置，删了会破坏他的环境。
     } else {
-        let path = if record.dir.is_dir() { record.dir.clone() } else { layout.version_dir(tool.as_str(), version) };
+        let path = managed_install_dir(&layout, &record)?;
         let size = util::dir_size(&path);
         util::remove_tree_strict(&path).map_err(|e| e.with_detail(format!("删 {}", path.display())))?;
         freed = size;
@@ -365,6 +369,29 @@ pub fn uninstall(tool: ToolId, version: &str, purge: bool) -> Result<String> {
         shim::ensure_tool_shims(tool)?;
     }
     Ok(util::human_bytes(freed))
+}
+
+/// Delete only version directories that belong to the active data layout.
+pub(crate) fn managed_install_dir(layout: &paths::Layout, record: &Record) -> Result<PathBuf> {
+    let expected = layout.version_dir(record.tool.as_str(), &record.version);
+    let name = Path::new(&record.version);
+    if name.file_name() != Some(name.as_os_str())
+        || !paths::norm_eq(&expected, &record.dir)
+    {
+        return Err(Error::Config(format!("安装记录的目录不属于当前数据目录：{}", record.dir.display())));
+    }
+    if expected.exists() {
+        let target = layout.root.canonicalize()?.join("installs").join(record.tool.as_str()).join(name);
+        let canonical = expected.canonicalize()?;
+        #[cfg(windows)]
+        let matches = canonical.to_string_lossy().eq_ignore_ascii_case(&target.to_string_lossy());
+        #[cfg(not(windows))]
+        let matches = canonical == target;
+        if !matches {
+            return Err(Error::Config(format!("安装目录的实际位置不安全：{}", expected.display())));
+        }
+    }
+    Ok(expected)
 }
 
 /// 切换全局默认版本：只改配置，shim 本身不动，所以是零成本。

@@ -2,6 +2,18 @@
 //! 只收前端界面文字；Rust 的报错原文、shim 输出与 shell hook 的终端文案保持中文，不进这里。
 
 export const zhCN = {
+  "compat.title": "应用兼容",
+  "compat.detected": "发现 {name}，可启用兼容启动",
+  "compat.add": "添加应用",
+  "compat.chooseExe": "请选择应用的 .exe 文件",
+  "compat.configure": "配置运行时",
+  "compat.remove": "移除配置",
+  "compat.removeConfirm": "移除 {name} 的兼容配置？",
+  "compat.launch": "兼容启动",
+  "compat.follow": "跟随项目或全局设置",
+  "compat.restart": "兼容启动前，请完全退出已运行的应用（包括托盘进程）。",
+  "compat.save": "保存配置",
+  "compat.enable": "启用兼容",
   "window.website": "打开灵匣官方网站",
   "window.drag": "拖动窗口，双击最大化或还原",
   "window.minimize": "最小化",

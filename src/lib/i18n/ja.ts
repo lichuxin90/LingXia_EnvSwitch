@@ -3,6 +3,18 @@
 import type { MsgKey } from "./zh-CN";
 
 export const ja: Record<MsgKey, string> = {
+  "compat.title": "アプリの互換性",
+  "compat.detected": "{name} が見つかりました。互換起動を設定できます。",
+  "compat.add": "アプリを追加",
+  "compat.chooseExe": "アプリの .exe ファイルを選択してください。",
+  "compat.configure": "ランタイム設定",
+  "compat.remove": "設定を削除",
+  "compat.removeConfirm": "{name} の互換設定を削除しますか？",
+  "compat.launch": "互換起動",
+  "compat.follow": "プロジェクトまたは全体の設定に従う",
+  "compat.restart": "互換起動の前に、タスクトレイのプロセスを含め、実行中のアプリを完全に終了してください。",
+  "compat.save": "設定を保存",
+  "compat.enable": "互換起動を設定",
   "window.website": "公式サイトを開く",
   "window.drag": "ドラッグで移動、ダブルクリックで最大化・復元",
   "window.minimize": "最小化",
