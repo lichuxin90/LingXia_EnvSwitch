@@ -178,7 +178,7 @@
 {#snippet statusDot(tool: ToolId)}
   {@const st = statusOf(tool)}
   {#if st.text}
-    <span class="mono shrink-0 text-[11px] leading-none text-muted-foreground">{st.text}</span>
+    <span class="nav-version mono shrink-0 text-muted-foreground">{st.text}</span>
   {/if}
   <Tip text={st.title} class="shrink-0">
     <span class="block size-1.5 rounded-full {dotCls[st.tone]}"></span>
@@ -236,7 +236,7 @@
       <nav class="app-sidebar flex shrink-0 flex-col bg-sidebar" aria-label={t("nav.workspace")}>
         <button type="button" class="sidebar-brand" title={t("window.website")} aria-label={t("window.website")} onclick={() => void app.openLink(SITE_URL)}>
           <span class="brand-mark"><img src="/logo.svg" alt="" /></span>
-          <span class="sidebar-brand-name">EnvSwitch<small>灵匣 · Developer tools</small></span>
+          <span class="sidebar-brand-name">EnvSwitch</span>
         </button>
 
         <div class="sidebar-scroll">
@@ -316,7 +316,7 @@
       </nav>
 
       <main class="app-main relative flex min-w-0 flex-1 flex-col">
-        <div class="min-h-0 flex-1">
+        <div class="app-page min-h-0 flex-1">
           {#if app.view === "home"}
             <HomeView />
           {:else if app.view === "tool"}

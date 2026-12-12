@@ -7,8 +7,15 @@ use std::process::exit;
 fn main() {
     // --guard 是内置守护：把自己当父进程，拉主程序、确认真起来了、挂了按次数重来。
     // 开机自启走这条，双击 exe 仍旧直接开主程序，任务管理器里不会平白多一个进程。
-    if std::env::args().any(|a| a == "--guard") {
-        exit(envswitch_lib::core::guardian::run_guard());
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    match args.as_slice() {
+        [arg] if arg == "--guard" => exit(envswitch_lib::core::guardian::run_guard()),
+        [first, second] if first == "--guard" && second == "--background" => {
+            exit(envswitch_lib::core::guardian::run_guard());
+        }
+        [] => envswitch_lib::run(),
+        [arg] if arg == "--show" || arg == "--background" => envswitch_lib::run(),
+        // 桌面入口只接收窗口和守护参数。CLI 调用误指到这里时，直接退出。
+        _ => exit(2),
     }
-    envswitch_lib::run();
 }

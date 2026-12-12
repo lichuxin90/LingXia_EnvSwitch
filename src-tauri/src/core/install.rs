@@ -10,6 +10,24 @@ use super::model::{
     AvailableVersion, InstalledVersion, InstallSource, JobEvent, JobPhase, ToolId, VersionLine,
 };
 
+/// 串行化使用同一数据目录的下载和离线导入。进程退出时系统释放锁。
+pub async fn lock_install(tmp: &Path) -> Result<std::fs::File> {
+    let lock_path = tmp.join("install.lock");
+    tokio::task::spawn_blocking(move || {
+        std::fs::create_dir_all(lock_path.parent().expect("install lock has a parent"))?;
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(lock_path)?;
+        file.lock()?;
+        Ok(file)
+    })
+    .await
+    .map_err(|e| Error::Io(format!("等待安装锁失败：{e}")))?
+}
+
 /// 装一个版本：定位包 → 下载（分片/续传）→ 校验 → 解压 → 归位 → 登记 → 生成 shim。
 /// 出错时把中间产物擦干净，不留半套版本。
 pub async fn install(
@@ -23,6 +41,10 @@ pub async fn install(
 ) -> Result<InstalledVersion> {
     let settings = Settings::load()?;
     let layout = paths::layout()?;
+    let _lock = lock_install(&layout.tmp).await?;
+    if job.is_cancelled() {
+        return Err(Error::Cancelled);
+    }
     let registry = Registry::load()?;
     let plugin = Plugin::for_tool(tool)?;
 
@@ -182,8 +204,6 @@ pub fn place_from_archive(
 ) -> Result<InstalledVersion> {
     let layout = paths::layout()?;
     let plugin = Plugin::for_tool(tool)?;
-    let mut registry = Registry::load()?;
-
     emit(on_event, job, JobPhase::Extracting, total, None);
     std::fs::create_dir_all(&layout.tmp)?;
     std::fs::create_dir(staging)?;
@@ -201,6 +221,9 @@ pub fn place_from_archive(
             ))
         })?;
 
+    let mut registry = Registry::load().inspect_err(|_| {
+        let _ = util::remove_tree(staging);
+    })?;
     let target = layout.version_dir(tool.as_str(), version);
     // 旧目录先改名让到 tmp 里，别就地删：删到一半撞见被占用的文件，旧版本就半残了
     // （新包还没放进去，用户手上只剩一个空壳）。改名失败说明它正被占用，

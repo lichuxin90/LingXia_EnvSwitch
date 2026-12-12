@@ -47,7 +47,7 @@
 </script>
 
 <div class="flex h-full flex-col overflow-y-auto">
-  <header class="flex items-center gap-3 border-b border-border px-6 py-4">
+  <header class="page-header flex items-center gap-3 border-b border-border px-6 py-4">
     <h2 class="text-base font-semibold">{t("nav.about")}</h2>
     <Hint text={t("about.tagline")} />
   </header>

@@ -26,7 +26,7 @@
 <div
   role="tablist"
   aria-label={ariaLabel}
-  class={cn("inline-flex items-center gap-1 rounded-lg border border-border bg-muted/60 p-1", fill && "flex w-full", className)}
+  class={cn("ui-segment inline-flex items-center gap-1 rounded-lg border border-border bg-muted/60 p-1", fill && "flex w-full", className)}
 >
   {#each items as it (it.value)}
     {@const Icon = it.icon}

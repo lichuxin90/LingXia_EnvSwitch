@@ -43,7 +43,6 @@
   }
 </script>
 
-<!-- Clean Admin 的分区卡：1px 边框负责分隔，阴影只留一层极淡的落地。 -->
 <section
   class={cn(
     "ui-section rounded-lg border border-border bg-card",

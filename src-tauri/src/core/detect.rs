@@ -159,7 +159,7 @@ pub fn scan() -> Result<ScanReport> {
                 kind: ConflictKind::Runtime,
                 path: Some(exe),
                 detail: format!(
-                    "系统 PATH 里已经有一个 {}{}",
+                    "PATH 中发现 {}{}",
                     tool.display(),
                     item
                         .version
@@ -168,7 +168,7 @@ pub fn scan() -> Result<ScanReport> {
                         .unwrap_or_default()
                 ),
                 suggestion:
-                    "可以在体检页一键接管，之后终端里用哪个版本由 EnvSwitch 说了算".to_string(),
+                    "可将其纳入管理。普通终端仍按 PATH 顺序查找命令".to_string(),
             });
             report.foreign.push(item);
         }
@@ -180,7 +180,7 @@ pub fn scan() -> Result<ScanReport> {
         );
     } else if !view.shim_first {
         report.notes.push(
-            "转发目录在 PATH 里但没排在最前，可能被别的同名程序抢先；设置里有一键提到最前".to_string(),
+            "转发目录在合并后的 PATH 中排在其他目录之后，同名程序可能先被找到。终端集成可调整已启用终端的查找顺序".to_string(),
         );
     }
     dedup_conflicts(&mut report);

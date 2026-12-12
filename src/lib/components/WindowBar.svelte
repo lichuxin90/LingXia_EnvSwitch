@@ -23,9 +23,9 @@
 </div>
 
 <style>
-  .window-bar { position: fixed; inset: 0 0 auto; height: 36px; z-index: 100; display: flex; align-items: stretch; background: var(--background); color: var(--muted-foreground); user-select: none; }
+  .window-bar { position: fixed; inset: 0 0 auto; height: 36px; z-index: 100; display: flex; align-items: stretch; background: var(--chrome); border-bottom: 1px solid var(--border); color: var(--muted-foreground); user-select: none; }
   .window-drag { flex: 1; min-width: 0; text-align: left; padding-left: 22px; cursor: default; }
-  .window-title { font-size: 10px; letter-spacing: .5px; opacity: .8; }
+  .window-title { font-size: 11px; letter-spacing: .015em; }
   .window-title span { margin: 0 7px; opacity: .4; }
   .window-control { width: 46px; display: grid; place-items: center; transition: background .15s, color .15s; }
   .window-control:hover { background: var(--muted); color: var(--foreground); }

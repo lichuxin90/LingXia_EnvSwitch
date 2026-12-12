@@ -25,9 +25,9 @@
 </script>
 
 {#if app.scan?.foreign.length}
-  <section class="external-card" aria-label={t("external.title")}>
+  <section class="external-card prism-panel" aria-label={t("external.title")}>
     <div class="external-heading">
-      <span class="external-icon"><ScanSearch size={19} /></span>
+      <span class="prism-icon"><ScanSearch size={19} /></span>
       <div class="external-heading-text"><h2>{t("external.title")} <span>{app.scan.foreign.length}</span></h2><p>{t("external.hint")}</p></div>
       <Button size="sm" variant="outline" disabled={app.scanning || pending !== null} onclick={() => void refresh()}><RefreshCw size={14} class={app.scanning ? "animate-spin" : ""} />{app.scanning ? t("external.refreshing") : t("external.refresh")}</Button>
     </div>
@@ -59,10 +59,9 @@
 {/if}
 
 <style>
-  .external-card { border: 1px solid color-mix(in srgb, var(--primary) 26%, var(--border)); border-radius: 18px; background: var(--card); padding: 20px 24px; }
+  .external-card { padding: 16px 20px; }
   .external-heading { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
   .external-heading-text { flex: 1; min-width: 180px; }
-  .external-icon { color: var(--primary); padding: 10px; border-radius: 12px; background: var(--accent); }
   h2 { font-size: 14px; font-weight: 600; } h2 > span { font-size: 11px; margin-left: 5px; padding: 2px 6px; border-radius: 5px; background: var(--accent); color: var(--primary); }
   p { font-size: 11px; color: var(--muted-foreground); margin-top: 5px; line-height: 1.6; }
   ul { margin-top: 15px; } li { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; border-top: 1px solid var(--border); padding: 13px 0; } li:last-child { padding-bottom: 0; }

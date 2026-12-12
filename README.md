@@ -7,6 +7,7 @@
 </p>
 
 <p align="center">
+  <a href="https://envswitch.320300.com/">官网</a> ·
   <a href="https://github.com/lichuxin90/LingXia_EnvSwitch/releases"><strong>下载安装包</strong></a> ·
   <a href="CHANGELOG.md">更新日志</a> ·
   <a href="README.en.md">English</a> ·
@@ -96,6 +97,8 @@ flowchart LR
 | 命令 | 用途 |
 | --- | --- |
 | `envswitch-shim status` | 查看版本、生效原因和转发目录在 PATH 中的位置 |
+| `envswitch-shim run node --version` | 使用项目选中的 Node.js。项目锁定的完整版本缺失时，后台安装后继续执行 |
+| `envswitch-shim install node 22.14.0` | 将指定版本安装到 EnvSwitch 数据目录 |
 | `envswitch-shim use node 22.14.0` | 在当前目录将 Node.js 固定为已安装的 22.14.0 |
 | `envswitch-shim unuse node` | 移除当前项目对 Node.js 的固定版本 |
 | `envswitch-shim global node 22.14.0` | 设置 Node.js 的全局默认版本 |

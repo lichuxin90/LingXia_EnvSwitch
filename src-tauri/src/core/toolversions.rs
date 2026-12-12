@@ -222,8 +222,10 @@ pub fn resolve_with(
             }
             None => {
                 res.note = Some(format!("{v} 还没装，先装再用"));
-                res.version = None;
-                res.source = ResolutionSource::None;
+                if res.source != ResolutionSource::ProjectFile {
+                    res.version = None;
+                    res.source = ResolutionSource::None;
+                }
             }
         }
     }

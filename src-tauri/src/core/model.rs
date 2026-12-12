@@ -342,6 +342,8 @@ pub struct PathStatus {
     /// shim 目录排在最前面。
     pub is_first: bool,
     pub position: Option<usize>,
+    pub scope_position: Option<usize>,
+    pub other_shim_dirs: Vec<PathBuf>,
     pub entries: Vec<String>,
     pub backup_count: usize,
     pub latest_backup: Option<String>,

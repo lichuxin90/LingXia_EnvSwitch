@@ -9,7 +9,7 @@ export function cn(...inputs: ClassValue[]): string {
 }
 
 /** 官网与仓库：点品牌区开官网，点 GitHub 图标开仓库。 */
-export const SITE_URL = "https://envswitch.iamap.cn";
+export const SITE_URL = "https://envswitch.320300.com";
 export const REPO_URL = "https://github.com/lichuxin90/LingXia_EnvSwitch";
 
 export const TOOL_LABEL: Record<ToolId, string> = {

@@ -96,15 +96,32 @@ fn posix_script() -> String {
     };
     let shim_dir = sh_quote(&layout.shims);
     let bin = sh_quote(&cli_path(&layout.shims));
+    let priority = if Settings::load().unwrap_or_default().shim_priority { "1" } else { "0" };
     format!(
         r#"# EnvSwitch 终端集成（自动生成，改动会在下次生成时被覆盖）
 ENVSWITCH_SHIM_DIR={shim_dir}
 ENVSWITCH_BIN={bin}
 
-case ":$PATH:" in
-  *":$ENVSWITCH_SHIM_DIR:"*) ;;
-  *) PATH="$ENVSWITCH_SHIM_DIR:$PATH"; export PATH ;;
-esac
+envswitch_setup_path() {{
+  [ -d "$ENVSWITCH_SHIM_DIR" ] || return 0
+  if [ {priority} = 1 ]; then
+    local rest="$PATH" entry
+    PATH="$ENVSWITCH_SHIM_DIR"
+    while [ -n "$rest" ]; do
+      entry=${{rest%%:*}}
+      if [ "${{entry%/}}" != "$ENVSWITCH_SHIM_DIR" ]; then PATH="$PATH:$entry"; fi
+      case "$rest" in *:*) rest=${{rest#*:}} ;; *) break ;; esac
+    done
+  else
+    case ":$PATH:" in
+      *":$ENVSWITCH_SHIM_DIR:"*) ;;
+      *) PATH="${{PATH:+$PATH:}}$ENVSWITCH_SHIM_DIR" ;;
+    esac
+  fi
+  export PATH
+}}
+envswitch_setup_path
+unset -f envswitch_setup_path
 
 envswitch_explain() {{
   [ -x "$ENVSWITCH_BIN" ] && "$ENVSWITCH_BIN" explain 2>/dev/null
@@ -134,13 +151,26 @@ fn ps_script() -> String {
     };
     let shim_dir = ps_path(&layout.shims);
     let bin = ps_path(&cli_path(&layout.shims));
+    let priority = if Settings::load().unwrap_or_default().shim_priority { "$true" } else { "$false" };
     format!(
         r#"# EnvSwitch 终端集成（自动生成，改动会在下次生成时被覆盖）
 $env:ENVSWITCH_SHIM_DIR = '{shim_dir}'
 $env:ENVSWITCH_BIN = '{bin}'
 
-if ((Test-Path $env:ENVSWITCH_SHIM_DIR) -and (($env:Path -split [IO.Path]::PathSeparator) -notcontains $env:ENVSWITCH_SHIM_DIR)) {{
-    $env:Path = "$($env:ENVSWITCH_SHIM_DIR)$([IO.Path]::PathSeparator)$($env:Path)"
+if (Test-Path -LiteralPath $env:ENVSWITCH_SHIM_DIR -PathType Container) {{
+    $env:Path = & {{
+        $sep = [IO.Path]::PathSeparator
+        $dir = $env:ENVSWITCH_SHIM_DIR
+        $entries = @()
+        if ($env:Path) {{ $entries = @($env:Path -split $sep) }}
+        $target = $dir.Replace('/', '\').TrimEnd('\')
+        $remaining = @($entries | Where-Object {{
+            [Environment]::ExpandEnvironmentVariables($_.Trim().Trim('"')).Replace('/', '\').TrimEnd('\') -ine $target
+        }})
+        if ({priority}) {{ return (@($dir) + $remaining) -join $sep }}
+        if ($entries.Count -ne $remaining.Count) {{ return $env:Path }}
+        return ($entries + @($dir)) -join $sep
+    }}
 }}
 
 function global:envswitch-explain {{
@@ -335,10 +365,11 @@ fn find_mark(bytes: &[u8], mark: &str) -> Option<usize> {
         .position(|w| w == mark.as_bytes())
 }
 
-fn has_block(path: &Path) -> bool {
-    std::fs::read(path)
-        .map(|b| find_mark(&b, MARK_BEGIN).is_some())
-        .unwrap_or(false)
+fn has_block(path: &Path, shell: &ShellSpec, script: &Path) -> bool {
+    let Ok(bytes) = std::fs::read(path) else { return false };
+    let content = String::from_utf8_lossy(&bytes).replace("\r\n", "\n");
+    let expected = format!("{MARK_BEGIN}\n{}\n{MARK_END}", line_for(shell, script));
+    content.contains(&expected)
 }
 
 /// 登录文件当前的内容（BOM 去掉）。文件不是 UTF-8 时直接报错：
@@ -464,7 +495,7 @@ fn trim_start_bytes(bytes: &[u8], byte: u8) -> &[u8] {
 fn status_one(s: &ShellSpec) -> HookStatus {
     let script = hook_dir().map(|d| d.join(s.file)).unwrap_or_default();
     let rc = rc_file(s);
-    let installed = rc.as_ref().is_some_and(|p| has_block(p));
+    let installed = rc.as_ref().is_some_and(|p| has_block(p, s, &script));
     let note = note_for(s, rc.as_deref());
     HookStatus {
         shell: s.id,
@@ -512,7 +543,7 @@ pub fn install(id: &str) -> Result<HookStatus> {
 
 pub fn remove(id: &str) -> Result<HookStatus> {
     let s = spec(id)?;
-    if let Some(p) = rc_file(&s) {
+    if let Some(p) = rc_file(&s).filter(|p| hook_dir().ok().is_some_and(|d| has_block(p, &s, &d.join(s.file)))) {
         remove_block(&p)?;
     }
     Ok(status_one(&s))
@@ -532,7 +563,7 @@ pub fn install_all() -> Result<Vec<HookStatus>> {
 pub fn remove_all() -> Result<Vec<String>> {
     let mut removed = Vec::new();
     for s in SHELLS {
-        if let Some(p) = rc_file(s)
+        if let Some(p) = rc_file(s).filter(|p| hook_dir().ok().is_some_and(|d| has_block(p, s, &d.join(s.file))))
             && remove_block(&p)?
         {
             removed.push(s.id.to_string());
@@ -541,14 +572,26 @@ pub fn remove_all() -> Result<Vec<String>> {
     Ok(removed)
 }
 
-/// 数据目录换了位置后重新生成脚本并重写登录文件里的引用行。
-pub fn refresh_scripts() -> Result<Vec<HookStatus>> {
+/// 同步当前安装的脚本。迁移时也接受明确记录的旧脚本目录。
+pub fn refresh_scripts(previous_dir: Option<&Path>) -> Result<Vec<HookStatus>> {
     let mut out = Vec::new();
-    for s in SHELLS.iter().filter(|s| status_one(s).installed) {
-        out.push(install(s.id)?);
+    for s in SHELLS {
+        let was_installed = previous_dir.is_some_and(|dir| {
+            rc_file(s).is_some_and(|rc| has_block(&rc, s, &dir.join(s.file)))
+        });
+        if was_installed || status_one(s).installed {
+            out.push(install(s.id)?);
+        }
     }
     // 一个都没启用时不生成，免得数据目录里躺着没人用的脚本。
     Ok(out)
+}
+
+pub fn refresh_priority() -> Result<()> {
+    for s in SHELLS.iter().filter(|s| status_one(s).installed) {
+        write_script(s)?;
+    }
+    Ok(())
 }
 
 /// 设置页里"终端集成"开关的落点：开着就把认得出的 shell 全写上，关着一律摘掉。

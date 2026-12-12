@@ -36,13 +36,14 @@
   const RULES = $derived(t("ai.rules"));
 
   const CLI = $derived([
-    { cmd: "envswitch status", note: t("ai.cmdStatus") },
-    { cmd: "envswitch explain", note: t("ai.cmdExplain") },
-    { cmd: "envswitch use node 20", note: t("ai.cmdUse") },
-    { cmd: "envswitch unuse node", note: t("ai.cmdUnuse") },
-    { cmd: "envswitch global node 22", note: t("ai.cmdGlobal") },
-    { cmd: "envswitch shims sync", note: t("ai.cmdShims") },
-    { cmd: "envswitch hooks on", note: t("ai.cmdHooks") },
+    { cmd: "envswitch-shim status", note: t("ai.cmdStatus") },
+    { cmd: "envswitch-shim run node --version", note: t("ai.cmdRun") },
+    { cmd: "envswitch-shim explain", note: t("ai.cmdExplain") },
+    { cmd: "envswitch-shim use node 22.14.0", note: t("ai.cmdUse") },
+    { cmd: "envswitch-shim unuse node", note: t("ai.cmdUnuse") },
+    { cmd: "envswitch-shim global node 22.14.0", note: t("ai.cmdGlobal") },
+    { cmd: "envswitch-shim shims sync", note: t("ai.cmdShims") },
+    { cmd: "envswitch-shim hooks on", note: t("ai.cmdHooks") },
   ]);
 
   /** 词条里用反引号圈出等宽片段，翻成哪种语言都能保持代码样式。 */
@@ -307,8 +308,17 @@
     }
   }
 
+  async function prepareRuleImport(): Promise<boolean> {
+    try {
+      return await app.ensureForwarding();
+    } catch (error) {
+      app.fail(error, t("msg.switchNotApplied"));
+      return false;
+    }
+  }
+
   async function importOne(x: Row): Promise<void> {
-    if (await writeOne(x)) app.toast(t("ai.wroteOne", { name: x.label }), "ok", 6000);
+    if (await prepareRuleImport() && await writeOne(x)) app.toast(t("ai.wroteOne", { name: x.label }), "ok", 6000);
   }
 
   async function revokeOne(x: Row): Promise<void> {
@@ -336,6 +346,7 @@
       app.toast(t("ai.importNone"), "warn", 6000);
       return;
     }
+    if (!(await prepareRuleImport())) return;
     importing = true;
     let done = 0;
     let bad = 0;
@@ -350,7 +361,7 @@
 </script>
 
 <div class="flex h-full flex-col overflow-y-auto">
-  <header class="flex items-center gap-3 border-b border-border px-6 py-4">
+  <header class="page-header flex items-center gap-3 border-b border-border px-6 py-4">
     <div class="flex min-w-0 flex-1 items-center gap-2">
       <h2 class="shrink-0 text-base font-semibold">{t("ai.title")}</h2>
       <Hint text={t("ai.tagline")} />

@@ -283,6 +283,10 @@ pub async fn import(
     download::verify_file(path, expected.as_deref()).await?;
 
     let layout = paths::layout()?;
+    let _lock = install::lock_install(&layout.tmp).await?;
+    if job.is_cancelled() {
+        return Err(Error::Cancelled);
+    }
     let staging = layout.tmp.join(format!(
         "offline-{}-{}",
         util::safe_file_stem(&version),

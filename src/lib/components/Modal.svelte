@@ -32,14 +32,14 @@
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <!-- svelte-ignore a11y_click_events_have_key_events -->
 <div
-  class="fixed inset-0 z-40 flex items-center justify-center bg-foreground/25 px-4 backdrop-blur-[1px]"
+  class="fixed inset-0 z-40 flex items-center justify-center ui-modal-backdrop px-4"
   onclick={(e) => {
     if (e.target === e.currentTarget) onclose();
   }}
 >
   <div
     class={cn(
-      "flex max-h-[86vh] w-[min(36rem,94vw)] flex-col rounded-lg border bg-card shadow-lg",
+      "flex max-h-[86vh] w-[min(36rem,94vw)] flex-col rounded-lg border ui-modal",
       tone === "danger" ? "border-destructive/50" : "border-border",
       className,
     )}

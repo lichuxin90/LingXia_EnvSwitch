@@ -144,6 +144,8 @@ export interface PathStatus {
   installed: boolean;
   isFirst: boolean;
   position: number | null;
+  scopePosition: number | null;
+  otherShimDirs: string[];
   entries: string[];
   backupCount: number;
   latestBackup: string | null;

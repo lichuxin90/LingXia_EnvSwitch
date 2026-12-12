@@ -89,7 +89,7 @@ pub fn run() {
 fn serve() -> tauri::Result<tauri::App> {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
-            if !background_launch(&args) { show_main(app); }
+            if show_requested(&args) { show_main(app); }
         }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
@@ -209,19 +209,24 @@ fn show_main(app: &AppHandle) {
 
 /// 主窗口在代码里建，不在配置里建：配置项的 `dataDirectory` 只收相对路径（相对 C 盘的
 /// 本地数据目录），而浏览器内核的缓存要跟着数据目录走，只有这里能给绝对路径。
-fn background_launch(args: &[String]) -> bool {
-    args.iter().any(|arg| arg == "--background" || arg == "--guard")
+fn show_requested(args: &[String]) -> bool {
+    match args.get(1..) {
+        Some([]) => true,
+        Some([arg]) => arg == "--show",
+        _ => false,
+    }
 }
 
 fn make_main(app: &tauri::App) -> tauri::Result<()> {
     let (w, h, min_w, min_h) = fit_to_screen(app);
+    let visible = show_requested(&std::env::args().collect::<Vec<_>>());
     let mut builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
         .title("灵匣·EnvSwitch")
         .inner_size(w, h)
         .min_inner_size(min_w, min_h)
         .resizable(true)
-        .visible(!background_launch(&std::env::args().collect::<Vec<_>>()))
-        .focused(!background_launch(&std::env::args().collect::<Vec<_>>()))
+        .visible(visible)
+        .focused(visible)
         .decorations(false)
         // 成品不给开发者工具：右键菜单里的"检查"和 F12 一起关掉，开发构建照常留着。
         .devtools(cfg!(debug_assertions))
@@ -577,12 +582,13 @@ fn choose_data_root(app: AppHandle, dir: String) -> Result<Layout> {
     if path.as_os_str().is_empty() {
         return Err(Error::Detail("请先填一个文件夹路径".to_string()));
     }
+    let previous_hooks = paths::layout().ok().map(|layout| layout.config.join(hook::HOOK_DIR));
     let layout = paths::adopt_root(&path)?;
     let settings = Settings::load()?;
     apply_autostart(&app, settings.autostart)?;
     settings.save()?;
     // 转发文件齐全时保留目录迁移后的终端脚本刷新；缺失时留给界面确认补齐。
-    if shim::missing()?.is_empty() { let _ = hook::refresh_scripts(); }
+    if shim::missing()?.is_empty() { let _ = hook::refresh_scripts(previous_hooks.as_deref()); }
     Ok(layout)
 }
 
@@ -950,7 +956,8 @@ fn update_settings(app: AppHandle, mut patch: Settings) -> Result<Settings> {
     if old.path_scope != patch.path_scope {
         let _ = pathmod::apply(patch.path_scope);
     } else if old.shim_priority != patch.shim_priority {
-        let _ = pathmod::reorder(patch.path_scope);
+        pathmod::reorder(patch.path_scope)?;
+        hook::refresh_priority()?;
     }
     if old.autostart != patch.autostart {
         apply_autostart(&app, patch.autostart)?;
@@ -1052,7 +1059,7 @@ fn shim_list() -> Result<Vec<ShimFile>> {
 #[tauri::command]
 fn shim_sync() -> Result<Vec<ShimFile>> {
     let files = shim::repair()?;
-    let _ = hook::refresh_scripts();
+    let _ = hook::refresh_scripts(None);
     Ok(files)
 }
 
@@ -1426,10 +1433,11 @@ fn ai_remove_rules(dir: String, file: String) -> Result<String> {
 #[cfg(test)]
 mod startup_tests {
     #[test]
-    fn only_background_and_autostart_launches_stay_hidden() {
-        for args in [vec!["app.exe", "--background"], vec!["app.exe", "--guard"], vec!["app.exe", "--guard", "--background"]] {
-            assert!(super::background_launch(&args.into_iter().map(String::from).collect::<Vec<_>>()));
+    fn only_desktop_launches_show_the_window() {
+        for arg in ["--background", "--guard", "status", "install", "run", "--help"] {
+            assert!(!super::show_requested(&["app.exe".into(), arg.into()]));
         }
-        assert!(!super::background_launch(&["app.exe".into()]));
+        assert!(super::show_requested(&["app.exe".into()]));
+        assert!(super::show_requested(&["app.exe".into(), "--show".into()]));
     }
 }

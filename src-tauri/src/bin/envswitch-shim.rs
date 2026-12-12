@@ -33,7 +33,7 @@ fn main() -> ExitCode {
         "" => fail(&Error::Detail("认不出自己的文件名".to_string())),
         // 数据目录 bin/ 里释放出来的模板也支持 CLI 命令。
         "envswitch-shim" | shim::FORWARD_STEM => run_cli(&rest),
-        _ => run_forward(&name, &rest),
+        _ => run_forward(&name, &rest, false),
     };
     ExitCode::from(code)
 }
@@ -54,7 +54,7 @@ fn owner(name: &str) -> Option<ToolId> {
         .map(|p| p.id())
 }
 
-fn run_forward(name: &str, args: &[String]) -> u8 {
+fn run_forward(name: &str, args: &[String], explicit_cli: bool) -> u8 {
     let Some(tool) = owner(name) else {
         return fail(&Error::Detail(format!("不认识 {name} 这个转发名")));
     };
@@ -62,7 +62,7 @@ fn run_forward(name: &str, args: &[String]) -> u8 {
         Ok(s) => s,
         Err(e) => return fail(&e),
     };
-    let registry = match Registry::load() {
+    let mut registry = match Registry::load() {
         Ok(r) => r,
         Err(e) => return fail(&e),
     };
@@ -75,6 +75,17 @@ fn run_forward(name: &str, args: &[String]) -> u8 {
         Err(e) => return fail(&e),
     };
     let (res, pinned) = resolve_command(&settings, &registry, tool, &cwd, app_versions.as_ref());
+    if res.source == ResolutionSource::ProjectFile && res.exec_path.is_none()
+        && let Some(version) = res.version.as_deref()
+    {
+        if let Err(error) = install_runtime(&settings, tool, version) {
+            return fail(&error);
+        }
+        registry = match Registry::load() {
+            Ok(registry) => registry,
+            Err(error) => return fail(&error),
+        };
+    }
     let Some(version) = res.version else {
         eprintln!("EnvSwitch：{} 还没有可用的版本。", tool.display());
         if let Some(note) = res.note {
@@ -90,12 +101,20 @@ fn run_forward(name: &str, args: &[String]) -> u8 {
             eprintln!("EnvSwitch：没有在 PATH 中找到 Composer（composer.phar）；请先安装 Composer 并重试。");
             return EXIT_NOT_FOUND;
         };
-        shim::Forward { program: registry.find(tool, &version).expect("resolved PHP version").exec_path.clone(), prefix_args: vec![phar.to_string_lossy().to_string()] }
+        shim::Forward { program: match registry.find(tool, &version).filter(|record| record.usable()) {
+            Some(record) => record.exec_path.clone(),
+            None => return fail(&Error::NotInstalled(tool.display().into(), version)),
+        }, prefix_args: vec![phar.to_string_lossy().to_string()] }
     } else { match shim::forward_for(&registry, tool, &version, name) {
         Ok(f) => f,
         Err(e) => return fail(&e),
     }};
-    let mut command = std::process::Command::new(&fwd.program);
+    let mut command = console::child_command(&fwd.program);
+    if explicit_cli {
+        if let Err(error) = configure_child_context(&mut command) {
+            return fail(&error);
+        }
+    }
     command
         .args(&fwd.prefix_args)
         .args(args)
@@ -103,9 +122,8 @@ fn run_forward(name: &str, args: &[String]) -> u8 {
         .stdin(Stdio::inherit())
         .stdout(Stdio::inherit())
         .stderr(Stdio::inherit());
-    if let Some(mut versions) = app_versions
-        && matches!(name, "npm" | "npx")
-    {
+    if (explicit_cli || app_versions.is_some()) && matches!(name, "npm" | "npx") {
+        let mut versions = app_versions.unwrap_or_default();
         // npm lifecycle scripts can run from a different directory than the caller.
         // Keep their Node version aligned with the one running the npm CLI.
         versions.insert(ToolId::Node, version);
@@ -223,7 +241,7 @@ fn configure_package_sources(
             "deno-jsr" => { command.env("JSR_URL", &url); }
             "composer" => {
                 // Ask Composer itself for its home; keep its auth, plugins and global packages.
-                let output = std::process::Command::new(&forward.program)
+                let output = console::child_command(&forward.program)
                     .args(&forward.prefix_args).args(["config", "--global", "home", "--absolute"])
                     .current_dir(command.get_current_dir().unwrap_or(Path::new(".")))
                     .output()?;
@@ -310,11 +328,41 @@ mod tests {
     }
 }
 
+fn configure_child_context(command: &mut std::process::Command) -> Result<()> {
+    let layout = paths::layout()?;
+    command
+        .env("PATH", compat::shim_first_path(&layout.shims)?)
+        .env(paths::HOME_ENV, &layout.root);
+    Ok(())
+}
+
+fn install_runtime(settings: &Settings, tool: ToolId, version: &str) -> Result<()> {
+    if !version.as_bytes().first().is_some_and(u8::is_ascii_digit)
+        || !version.contains('.')
+        || !version.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'-' | b'+'))
+    {
+        return Err(Error::Config(format!(
+            "{} 请指定完整版本号，当前值：{version}",
+            tool.display()
+        )));
+    }
+    let client = envswitch_lib::core::mirror::build_client(settings)?;
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
+    let job = envswitch_lib::core::job::register(tool, version, envswitch_lib::core::job::JobKind::Install);
+    eprintln!("EnvSwitch：正在准备 {} {version}…", tool.display());
+    match runtime.block_on(install::install(&client, job, None, tool, version, None, false)) {
+        Ok(_) | Err(Error::AlreadyInstalled(..)) => Ok(()),
+        Err(error) => Err(error),
+    }
+}
+
 const HELP: &str = "\
 EnvSwitch 命令行（和图形界面共用同一份配置）
 
   envswitch-shim                 播报当前目录会用到哪个版本（终端脚本调它）
   envswitch-shim status          列出每个工具的当前版本与生效原因
+  envswitch-shim run <命令> [参数]    使用当前项目的运行时，缺少锁定版本时先安装
+  envswitch-shim install <工具> <版本>  安装指定版本到数据目录
   envswitch-shim use <工具> [版本]   在当前目录锁定版本，写 .tool-versions
   envswitch-shim unuse <工具>    取消当前目录里某个工具的锁定
   envswitch-shim global <工具> <版本>  设置全局默认版本
@@ -324,8 +372,19 @@ EnvSwitch 命令行（和图形界面共用同一份配置）
 
 fn run_cli(args: &[String]) -> u8 {
     let verb = args.first().map(String::as_str).unwrap_or("explain");
-    let tail = &args[1..];
+    let tail = args.get(1..).unwrap_or_default();
     let out: Result<u8> = match verb {
+        "run" => match tail.split_first() {
+            Some((name, args)) => Ok(run_forward(&name.to_ascii_lowercase(), args, true)),
+            None => Err(Error::Config("用法：envswitch-shim run <命令> [参数]".into())),
+        },
+        "install" => match tail {
+            [tool, version] => ToolId::from_key(tool)
+                .ok_or_else(|| Error::Config(format!("未知运行时：{tool}")))
+                .and_then(|tool| install_runtime(&Settings::load()?, tool, version))
+                .map(|()| 0),
+            _ => Err(Error::Config("用法：envswitch-shim install <工具> <版本>".into())),
+        },
         "explain" => explain(&current_dir_or_default(), tail.first().map(Path::new)),
         "status" => status(),
         "use" => use_project(tail),

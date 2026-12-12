@@ -176,6 +176,7 @@ pub fn launch(exe: &Path) -> Result<()> {
     command
         .env("PATH", shim_first_path(&layout.shims)?)
         .env(paths::HOME_ENV, &layout.root)
+        .env("ENVSWITCH_BIN", layout.shims.join(super::shim::SHIM_BIN_NAME))
         .env(VERSIONS_ENV, serde_json::to_string(&profile.versions)?);
     if let Some(parent) = exe.parent() {
         command.current_dir(parent);
@@ -186,7 +187,7 @@ pub fn launch(exe: &Path) -> Result<()> {
     Ok(())
 }
 
-fn shim_first_path(shims: &Path) -> Result<std::ffi::OsString> {
+pub fn shim_first_path(shims: &Path) -> Result<std::ffi::OsString> {
     let inherited = std::env::var_os("PATH").unwrap_or_default();
     std::env::join_paths(
         std::iter::once(shims.to_path_buf()).chain(

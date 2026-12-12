@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
@@ -61,23 +61,40 @@ pub fn status(scope: PathScope) -> Result<PathStatus> {
         PathScope::System if found.is_some() && found != Some(0) => {
             Some("转发目录在 PATH 里但没排在最前，别的工具可能抢先".to_string())
         }
-        PathScope::User if found.is_some() && position != Some(0) => Some(format!(
-            "整台电脑的 PATH 里有 {lead} 个目录排在前面，终端里可能先找到别的版本"
-        )),
         _ => None,
     };
+    let other_shim_dirs = other_shim_dirs(&entries, &layout.shims);
     Ok(PathStatus {
         scope,
         shim_dir: layout.shims.clone(),
         installed: found.is_some(),
         is_first: position == Some(0),
         position,
+        scope_position: found,
+        other_shim_dirs,
         entries,
         backup_count: backups.len(),
         latest_backup: backups.first().map(|b| b.created_at.clone()),
         elevated: is_elevated(),
         note,
     })
+}
+
+fn other_shim_dirs(entries: &[String], current: &Path) -> Vec<PathBuf> {
+    let mut other: Vec<PathBuf> = Vec::new();
+    for entry in entries {
+        let dir = Path::new(entry);
+        if !dir.is_absolute() || !dir.file_name().is_some_and(|name| name.eq_ignore_ascii_case(paths::SHIMS_DIR_NAME)) {
+            continue;
+        }
+        let Some(root) = dir.parent() else { continue };
+        let is_envswitch_root = root.file_name().is_some_and(|name| name.eq_ignore_ascii_case(paths::DATA_DIR_NAME))
+            || (root.join("config/settings.json").is_file() && dir.join(super::shim::SHIM_BIN_NAME).is_file());
+        if is_envswitch_root && !paths::norm_eq(dir, current) && !other.iter().any(|path| paths::norm_eq(path, dir)) {
+            other.push(dir.to_path_buf());
+        }
+    }
+    other
 }
 
 pub fn read_raw(scope: PathScope) -> Result<String> {
@@ -102,8 +119,10 @@ pub fn apply(scope: PathScope) -> Result<PathStatus> {
     let priority = cfg.shim_priority;
     let raw = read_raw(scope)?;
     let new_raw = merged(&raw, &layout.shims, priority);
-    write(scope, &raw, &new_raw)?;
-    adopt_own_process(scope, &new_raw);
+    if raw != new_raw {
+        write(scope, &raw, &new_raw)?;
+        adopt_own_process(scope, &new_raw);
+    }
     status(scope)
 }
 
@@ -491,7 +510,7 @@ pub fn both_statuses() -> Result<(PathStatus, Option<PathStatus>)> {
 
 #[cfg(all(test, windows))]
 mod tests {
-    use super::{merged, pick_pristine, removed};
+    use super::{merged, other_shim_dirs, pick_pristine, removed};
     use std::path::Path;
 
     const SHIM: &str = r"F:\data\shims";
@@ -538,6 +557,18 @@ mod tests {
     fn 没插过时摘掉保持不动() {
         let raw = r"C:\Windows;F:\tools";
         assert_eq!(removed(raw, Path::new(SHIM)), raw);
+    }
+
+    #[test]
+    fn 只列出另外的转发目录() {
+        let entries = [
+            r"F:\App\envswitch-data\shims",
+            r"F:\Dev\envswitch-data\shims",
+            r"f:\dev\ENVsWITCH-data\shims\",
+            r"F:\Else\shims",
+        ].map(String::from);
+        let other = other_shim_dirs(&entries, Path::new(&entries[0]));
+        assert_eq!(other, [Path::new(&entries[1]).to_path_buf()]);
     }
 
     #[test]

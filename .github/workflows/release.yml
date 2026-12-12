@@ -1,5 +1,5 @@
 # 打 tag（形如 v0.1.0）就会跑这条流水线：三个平台各出一份安装包，按官网下载页承诺的文件名改名，
-# 再把 CHANGELOG.md 里对应版本的那一段贴进 GitHub Release 正文。
+# Release 正文优先读取 CHANGELOG.md，未记录的版本使用标签说明。
 # 也可以在仓库的 Actions 页手动运行，手动运行时填要发布的标签名。
 #
 # 转发程序 envswitch-shim 由 scripts/stage-shim.mjs 先编出来，再内嵌进主程序（include_bytes!），
@@ -45,10 +45,6 @@ jobs:
           tag="${INPUT_TAG:-$GITHUB_REF_NAME}"
           if [ "$tag" != "v$version" ]; then
             echo "标签 $tag 与 src-tauri/tauri.conf.json 里的版本 $version 不一致；先改版本号，再打标签。" >&2
-            exit 1
-          fi
-          if ! grep -q "^## \[$version\]" CHANGELOG.md; then
-            echo "CHANGELOG.md 里没有 $version 这一节，Release 正文会是空的。" >&2
             exit 1
           fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
@@ -213,6 +209,8 @@ jobs:
       VERSION: ${{ needs.preflight.outputs.version }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: actions/download-artifact@v4
         with:
@@ -220,7 +218,7 @@ jobs:
           path: release-dist
           merge-multiple: true
 
-      - name: 把这一版的更新日志切成 Release 正文
+      - name: 准备 Release 正文
         run: |
           set -euo pipefail
           shopt -s nullglob
@@ -229,13 +227,20 @@ jobs:
             echo "一个安装包都没拿到，不发 Release。" >&2
             exit 1
           fi
-          {
-            sed -n "/^## \[$VERSION\]/,/^---$/p" CHANGELOG.md | sed '$d'
-            echo
-            echo "## English"
-            echo
-            sed -n "/^### \[$VERSION\]/,/^---$/p" CHANGELOG.md | sed '$d'
-          } > release-notes.md
+          if grep -Fq "## [$VERSION]" CHANGELOG.md; then
+            {
+              sed -n "/^## \[$VERSION\]/,/^---$/p" CHANGELOG.md | sed '$d'
+              echo
+              echo "## English"
+              echo
+              sed -n "/^### \[$VERSION\]/,/^---$/p" CHANGELOG.md | sed '$d'
+            } > release-notes.md
+          else
+            git for-each-ref --format="%(contents)" "refs/tags/$TAG" > release-notes.md
+            if ! grep -q "[^[:space:]]" release-notes.md; then
+              printf "%s\n" "灵匣 · EnvSwitch $TAG" > release-notes.md
+            fi
+          fi
           echo "--- 正文 ---"
           cat release-notes.md
           ls -l release-dist

@@ -2,6 +2,7 @@
   import { ChevronDown, Download, RefreshCw, LoaderCircle, Search, Sparkles, Trash, ChevronUp } from "@lucide/svelte";
   import Badge from "$lib/components/Badge.svelte";
   import Button from "$lib/components/Button.svelte";
+  import RuntimeIcon from "$lib/components/RuntimeIcon.svelte";
   import Section from "$lib/components/Section.svelte";
   import Switch from "$lib/components/Switch.svelte";
   import { app } from "$lib/state.svelte";
@@ -72,19 +73,24 @@
 </script>
 
 <div class="flex h-full flex-col">
-  <header class="tool-header flex items-center gap-3 border-b border-border px-6 py-4">
-    <div class="tool-heading flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-1">
-      <h2 class="shrink-0 text-base font-semibold">{TOOL_LABEL[app.tool]}</h2>
-      <span class="text-xs text-muted-foreground">
-        {#if app.page}
-          {t("tool.curSource", { src: sourceName(app.tool, app.page.sourceId, app.page.sourceLabel) })}
-          {#if app.page.fetchedAt}
-            {t("tool.updatedAt", { time: shortTime(app.page.fetchedAt) })}
+  <header class="page-header tool-header flex items-center gap-3 border-b border-border px-6 py-4">
+    <div class="tool-heading flex min-w-0 flex-1 items-center gap-3">
+      {#key app.tool}
+        <span class="prism-icon runtime-mark"><RuntimeIcon tool={app.tool} class="size-5" /></span>
+      {/key}
+      <div class="min-w-0">
+        <h2 class="text-base font-semibold">{TOOL_LABEL[app.tool]}</h2>
+        <p class="text-xs text-muted-foreground">
+          {#if app.page}
+            {t("tool.curSource", { src: sourceName(app.tool, app.page.sourceId, app.page.sourceLabel) })}
+            {#if app.page.fetchedAt}
+              {t("tool.updatedAt", { time: shortTime(app.page.fetchedAt) })}
+            {/if}
+          {:else}
+            {t("tool.fetching")}
           {/if}
-        {:else}
-          {t("tool.fetching")}
-        {/if}
-      </span>
+        </p>
+      </div>
     </div>
     <div class="tool-search relative ml-auto w-56 shrink-0">
       <Search class="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground" />
@@ -304,9 +310,9 @@
 
 <style>
   .runtime-loading { min-height: 240px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; color: var(--primary); font-size: 12px; }
-  .runtime-loading-float { position: sticky; top: 8px; z-index: 5; display: flex; align-items: center; justify-content: center; gap: 8px; width: max-content; max-width: 100%; height: 34px; margin: 0 auto -34px; padding: 0 16px; border: 1px solid var(--border); border-radius: 999px; background: var(--card); box-shadow: 0 6px 24px #0000000a; color: var(--primary); font-size: 12px; pointer-events: none; }
+  .runtime-loading-float { position: sticky; top: 8px; z-index: 5; display: flex; align-items: center; justify-content: center; gap: 8px; width: max-content; max-width: 100%; height: 34px; margin: 0 auto -34px; padding: 0 16px; border: 1px solid var(--border); border-radius: 999px; background: var(--card); box-shadow: var(--elevate); color: var(--primary); font-size: 12px; pointer-events: none; }
 
-  @container (max-width: 760px) {
+  @container (max-width: 610px) {
     .tool-header { flex-wrap: wrap; }
     .tool-heading { flex: 0 0 100%; }
     .tool-search { flex: 1; width: auto; }

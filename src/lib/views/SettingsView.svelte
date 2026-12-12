@@ -87,8 +87,7 @@
 <!-- min-w-0 不能省：整页覆盖后这一栏是弹性子项，启动日志那串长路径会把宽度顶到窗口外面。 -->
 <div class="flex min-h-0 min-w-0 flex-1 flex-col md:flex-row">
   <!-- 浮层内的侧栏：设置分区和管理三项都在这里切，右栏换内容，侧栏不走。 -->
-  <aside class="shrink-0 border-b border-border bg-sidebar p-3 md:w-56 md:border-r md:border-b-0">
-    <p class="px-2 pb-1 text-xs font-medium tracking-wide text-muted-foreground uppercase">{t("nav.settings")}</p>
+  <aside class="settings-nav shrink-0 overflow-y-auto border-b border-border bg-sidebar p-3 md:w-56 md:border-r md:border-b-0">
     <ul class="space-y-0.5">
       {#each panes as p (p.key)}
         <li>

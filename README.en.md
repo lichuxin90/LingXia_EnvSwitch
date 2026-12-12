@@ -7,6 +7,7 @@
 </p>
 
 <p align="center">
+  <a href="https://envswitch.320300.com/en/">Official website</a> ·
   <a href="https://github.com/lichuxin90/LingXia_EnvSwitch/releases"><strong>Downloads</strong></a> ·
   <a href="CHANGELOG.md">Changelog</a> ·
   <a href="README.md">简体中文</a> ·
@@ -96,6 +97,8 @@ Run `envswitch-shim help` for the full command list:
 | Command | Purpose |
 | --- | --- |
 | `envswitch-shim status` | Show selected versions, how they were selected, and the forwarder directory's position in PATH |
+| `envswitch-shim run node --version` | Run the project's selected Node.js. If an exact project pin is missing, install it in the background first |
+| `envswitch-shim install node 22.14.0` | Install the specified version into the EnvSwitch data directory |
 | `envswitch-shim use node 22.14.0` | Pin the current directory to the installed Node.js 22.14.0 |
 | `envswitch-shim unuse node` | Remove the current project's Node.js pin |
 | `envswitch-shim global node 22.14.0` | Set the global Node.js default |

@@ -75,7 +75,7 @@
 </script>
 
 <div class="flex h-full flex-col overflow-y-auto">
-  <header class="flex items-center gap-3 border-b border-border px-6 py-4">
+  <header class="page-header flex items-center gap-3 border-b border-border px-6 py-4">
     <h2 class="text-base font-semibold">{t("env.title")}</h2>
     <Hint text={t("env.tagline")} />
     <div class="ml-auto">
@@ -97,17 +97,24 @@
     {/if}
 
     <Section title={t("env.pathStateTitle")} desc={t("env.pathStateDesc")}>
+      {#if app.boot?.layout?.shims}
+        <p class="mb-3 break-all text-xs text-muted-foreground">{t("env.currentShim", { dir: app.boot.layout.shims })}</p>
+      {/if}
       <ul class="divide-y divide-border">
         {#each [userStatus, systemStatus] as st (st?.scope ?? "none")}
           {#if st}
             <li class="py-2 text-xs">
               <div class="flex flex-wrap items-center gap-2">
                 <span class="w-24 shrink-0 font-medium">{scopeLabel(st.scope)}</span>
-                <Badge tone={st.installed ? (st.isFirst ? "ok" : "warn") : "outline"}>
-                  {st.installed ? (st.isFirst ? t("env.installedFirst") : t("env.installedNotFirst")) : t("env.notInstalled")}
+                <Badge tone={st.installed ? "ok" : "outline"}>
+                  {st.installed ? t("env.registeredPath") : t("env.notInstalled")}
                 </Badge>
                 <span class="text-muted-foreground">
-                  {t("env.entryLine", { pos: st.position === null ? "—" : st.position + 1, n: st.backupCount })}
+                  {#if windows && st.scopePosition != null && st.position != null}
+                    {t("env.scopedEntryLine", { pos: st.scopePosition + 1, totalPos: st.position + 1, n: st.backupCount })}
+                  {:else}
+                    {t("env.entryLine", { pos: st.position === null ? "—" : st.position + 1, n: st.backupCount })}
+                  {/if}
                   {#if st.latestBackup}{t("env.lastBackup", { time: shortTime(st.latestBackup) })}{/if}
                 </span>
                 <div class="ml-auto flex gap-1">
@@ -121,6 +128,14 @@
                   </Button>
                 </div>
               </div>
+              {#if st.otherShimDirs?.length}
+                <div class="mt-2 space-y-1 rounded-md border border-warning/30 bg-warning/8 px-3 py-2">
+                  <p class="font-medium text-warning">{t("env.otherShimTitle")}</p>
+                  {#each st.otherShimDirs as dir (dir)}
+                    <p class="mono break-all text-muted-foreground">{dir}</p>
+                  {/each}
+                </div>
+              {/if}
               {#if st.note}
                 <p class="mt-1 pl-24 text-muted-foreground">{st.note}</p>
               {/if}
@@ -131,6 +146,9 @@
         {/each}
       </ul>
 
+      {#if windows}
+        <p class="mt-2 text-xs leading-relaxed text-muted-foreground">{t("env.windowsPathOrder")}</p>
+      {/if}
       <div class="mt-2 border-t border-border pt-2">
         <Field label={t("env.priorityField")} hint={t("env.priorityHint")}>
           <Switch
@@ -196,7 +214,9 @@
       </div>
     </Section>
 
-    <Section title={t("env.hookTitle")} desc={t("env.hookDesc")}>
+    <div id="terminal-integration">
+      <Section title={t("env.hookTitle")} desc={t("env.hookDesc")}>
+      <p class="mb-2 text-xs text-muted-foreground">{t("env.hookPriorityNote")}</p>
       <ul class="divide-y divide-border">
         {#each app.hooks as h (h.shell)}
           <li class="flex flex-wrap items-center gap-2 py-2 text-xs">
@@ -210,6 +230,13 @@
             <span class="min-w-0 flex-1 truncate text-muted-foreground" title={h.rcFile ?? h.script}>
               {h.rcFile ?? t("env.hookNoRc")}
             </span>
+            {#if h.installed}
+              <Button size="sm" variant="outline" disabled={busy} onclick={async () => {
+                busy = true;
+                try { await app.hookToggle(h.shell, true); }
+                finally { busy = false; }
+              }}>{t("env.hookRefresh")}</Button>
+            {/if}
             <Switch
               label={t("env.hookSwitch", { label: h.label })}
               checked={h.installed}
@@ -224,7 +251,8 @@
           <li class="py-2 text-xs text-muted-foreground">{t("env.hookEmpty")}</li>
         {/if}
       </ul>
-    </Section>
+      </Section>
+    </div>
 
     <Section title={t("env.orderTitle")} desc={t("env.orderDesc")}>
       {#if view}

@@ -1,14 +1,15 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import { ArrowUpRight, CircleCheck, FolderTree, HardDrive, Radar, RefreshCw, ShieldCheck, Terminal, Wand } from "@lucide/svelte";
   import Button from "$lib/components/Button.svelte";
+  import PrismScene from "$lib/components/PrismScene.svelte";
   import RepoActions from "$lib/components/RepoActions.svelte";
   import ExternalRuntimes from "$lib/components/ExternalRuntimes.svelte";
   import AppCompatibility from "$lib/components/AppCompatibility.svelte";
   import { api } from "$lib/ipc";
   import { t } from "$lib/i18n/store.svelte";
   import { app } from "$lib/state.svelte";
-  import { ALL_TOOLS, TOOL_LABEL, SITE_URL } from "$lib/utils";
+  import { ALL_TOOLS, TOOL_LABEL } from "$lib/utils";
   import type { InstalledPage, ToolId } from "$lib/types";
 
   type Tone = "ok" | "warn" | "bad";
@@ -22,6 +23,8 @@
     /** 能自动修的就带上动作，一键优化会按顺序执行。 */
     fix?: () => Promise<void>;
     fixLabel?: string;
+    action?: () => void;
+    actionLabel?: string;
   }
 
   /** 检测结果缓存：下次进首页直接显示上次的现场，不必再扫一遍机器。 */
@@ -34,6 +37,7 @@
   }
 
   let perTool = $state<Record<ToolId, InstalledPage> | null>(null);
+  let visibility = $state<DocumentVisibilityState>("visible");
   let checking = $state(false);
   let optimizing = $state(false);
   let progress = $state(0);
@@ -117,7 +121,9 @@
   const stage = $derived(checking ? "checking" : perTool && checkedAt ? "done" : "idle");
 
   const scope = $derived(app.settings?.pathScope ?? "user");
+  const userPathOnWindows = $derived(app.boot?.platform === "windows" && scope === "user");
   const activePath = $derived(app.paths.find((p) => p.scope === scope) ?? app.paths[0] ?? null);
+  const otherShimDirs = $derived([...new Set(app.paths.flatMap((status) => status.otherShimDirs ?? []))]);
   const requiredShims = $derived((app.boot?.shims ?? []).filter((s) => s.tool && (perTool?.[s.tool]?.versions.length ?? 0) > 0));
   const missingShims = $derived(requiredShims.filter((s) => !s.exists));
   const brokenRecords = $derived(
@@ -166,17 +172,35 @@
         fixLabel: t("home.check.pathFix"),
         fix: async () => { if (!await app.ensureForwarding()) throw new Error(t("home.configureHint")); await api.pathApply(scope); },
       });
+    } else if (userPathOnWindows && app.settings?.shimPriority && activePath.scopePosition === 0 && !activePath.isFirst) {
+      out.push({
+        id: "system-order",
+        title: t("home.check.systemOrderTitle"),
+        tone: "warn",
+        detail: t("home.check.systemOrderDetail", { pos: (activePath.position ?? 0) + 1 }),
+        actionLabel: t("home.check.systemOrderAction"),
+        action: async () => {
+          app.setView("env");
+          await tick();
+          document.getElementById("terminal-integration")?.scrollIntoView({ block: "start" });
+        },
+      });
     } else if (app.settings?.shimPriority && !activePath.isFirst) {
       out.push({
         id: "order",
         title: t("home.check.orderTitle"),
         tone: "warn",
-        detail: t("home.check.orderDetail", { pos: (activePath.position ?? 0) + 1 }),
-        fixLabel: t("home.check.orderFix"),
+        detail: userPathOnWindows
+          ? t("home.check.userOrderDetail", { pos: (activePath.scopePosition ?? 0) + 1, totalPos: (activePath.position ?? 0) + 1 })
+          : t("home.check.orderDetail", { pos: (activePath.position ?? 0) + 1 }),
+        fixLabel: t(userPathOnWindows ? "home.check.userOrderFix" : "home.check.orderFix"),
         fix: async () => {
-          await api.pathReorder(scope);
+          const updated = await api.pathReorder(scope);
           app.paths = await api.pathStatus();
-          app.toast(t("home.check.orderDone"), "ok");
+          if (!(userPathOnWindows ? updated.scopePosition === 0 : updated.isFirst)) {
+            throw new Error(t("home.check.orderFailed"));
+          }
+          app.toast(t(userPathOnWindows ? "home.check.userOrderDone" : "home.check.orderDone"), "ok");
         },
       });
     } else {
@@ -188,6 +212,15 @@
           where: scope === "system" ? t("home.pathOfSystem") : t("home.pathOfUser"),
           first: activePath.isFirst ? t("home.firstBonus") : "",
         }),
+      });
+    }
+
+    if (otherShimDirs.length) {
+      out.push({
+        id: "other-shims",
+        title: t("env.otherShimTitle"),
+        tone: "warn",
+        detail: otherShimDirs.join("\n"),
       });
     }
 
@@ -313,106 +346,283 @@
   }
 </script>
 
-<div class="home-view flex h-full flex-col overflow-y-auto">
-  <header class="home-header"><div><span class="header-kicker">WORKSPACE</span><h2>{t("home.workspaceTitle")}</h2></div><span class="mono header-version">v{app.boot?.version}</span></header>
+<svelte:document bind:visibilityState={visibility} />
+
+<div class="home-view flex h-full flex-col overflow-y-auto" class:prism-paused={visibility === "hidden" || app.settingsOpen || !!app.danger}>
   <div class="home-content">
-    <section class="welcome-banner">
-      <button type="button" class="logo-scene" aria-label={t("window.website")} title={t("window.website")} onclick={() => void app.openLink(SITE_URL)}>
-        <span class="logo-grid"></span>
-        <img class="hero-logo" src="/logo.svg" alt="灵匣 EnvSwitch" />
-        <svg class="logo-sparkles" viewBox="0 0 240 200" fill="none" aria-hidden="true"><path d="M37 39v12m-6-6h12M204 127v10m-5-5h10" stroke="currentColor" stroke-width="1.5"/><path d="m191 37 4 7-4 7-4-7Z" fill="currentColor"/><circle cx="48" cy="150" r="3" stroke="currentColor"/></svg>
-        <span class="logo-caption">BUILD YOUR NEXT IDEA</span>
-      </button>
-      <div class="welcome-copy"><span class="welcome-eyebrow">OPEN SOURCE · MADE FOR DEVELOPERS</span><RepoActions /></div>
-    </section>
-    <section class="scan-card glass-card overflow-hidden" aria-label={t("home.scanTitle")}>
-      <div class="flex flex-wrap items-center gap-3 px-5 py-4">
-        <span class="scan-icon"><ShieldCheck class="size-5" strokeWidth={1.6} /></span>
-        <div class="min-w-0 flex-1">
-          <h2 class="text-sm font-semibold">{t("home.scanTitle")}</h2>
-          <p class="mt-1 text-xs text-muted-foreground">{stage === "done" ? t("home.checkedAt", { time: timeText }) : t("home.detectDesc")}</p>
-        </div>
-        {#if stage === "done"}
-          <span class="text-xs {problems.length ? 'text-warning' : 'text-success'}">{problems.length ? t("home.todoPanel", { n: problems.length }) : t("home.healthy")}</span>
-        {/if}
-        <Button variant="outline" disabled={optimizing || checking || stage !== "done" || !fixable.length} title={stage !== "done" ? t("home.configureHint") : undefined} onclick={() => void optimize()}><Wand class="size-4" />{optimizing ? t("home.optimizing") : t("home.configure")}</Button>
-        <Button variant="default" disabled={checking || optimizing} onclick={() => void startCheck()}>
-          {#if checking}<RefreshCw class="size-3.5 animate-spin" />{:else}<Radar class="size-3.5" />{/if}
-          {checking ? t("home.scanning") : stage === "done" ? t("home.recheck") : t("home.detectBtn")}
-        </Button>
+    <section class="welcome-banner" aria-labelledby="home-title">
+      <div class="aurora prism-loop" aria-hidden="true"></div>
+      <div class="welcome-copy">
+        <p class="hero-meta">{t("home.workspaceTitle")} <span class="mono">v{app.boot?.version}</span></p>
+        <h1 id="home-title" class="hero-title">EnvSwitch</h1>
+        <RepoActions hero />
       </div>
-      {#if checking}
-        <div class="border-t border-border px-5 py-4">
-          <div class="h-1 overflow-hidden rounded-full bg-muted" role="progressbar" aria-label={t("home.scanning")} aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}>
-            <span class="block h-full bg-primary transition-[width] duration-150" style="width:{progress}%"></span>
+      <PrismScene />
+    </section>
+    <div class="workspace-deck">
+      <section class="scan-card prism-panel overflow-hidden" aria-label={t("home.scanTitle")}>
+        <div class="scan-heading">
+          <span class="prism-icon"><ShieldCheck class="size-5" strokeWidth={1.6} /></span>
+          <div class="min-w-0 flex-1">
+            <h2 class="font-semibold">{t("home.scanTitle")}</h2>
+            <p class="mt-1 text-xs text-muted-foreground">{stage === "done" ? t("home.checkedAt", { time: timeText }) : t("home.detectDesc")}</p>
           </div>
-          <p class="mt-2 flex justify-between text-xs text-muted-foreground"><span>{phase}</span><span class="mono">{progress}%</span></p>
         </div>
-      {:else if stage === "done"}
-        {#if problems.length}
-          <ul class="divide-y divide-border border-t border-border">
-            {#each problems as c (c.id)}
-              <li class="flex flex-wrap items-center gap-3 px-5 py-3.5">
-                <span class="size-1.5 shrink-0 rounded-full {c.tone === 'bad' ? 'bg-destructive' : 'bg-warning'}"></span>
-                <div class="min-w-0 flex-1"><p class="text-sm">{c.title}</p><p class="mt-1 text-xs leading-relaxed text-muted-foreground">{c.detail}</p></div>
-                {#if c.fix}<Button size="sm" variant="outline" disabled={optimizing} onclick={async () => { try { await c.fix?.(); await startCheck(); } catch (e) { app.fail(e); } }}>{c.fixLabel ?? t("home.fixThis")}</Button>{/if}
-              </li>
-            {/each}
-          </ul>
-        {/if}
-        {#if passed.length}
-          <details class="border-t border-border px-5 py-3">
-            <summary class="cursor-pointer text-xs text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{t("home.donePanel", { n: passed.length })}</summary>
-            <ul class="mt-3 space-y-3">
-              {#each passed as c (c.id)}
-                <li class="flex items-start gap-2.5"><CircleCheck class="mt-0.5 size-3.5 shrink-0 text-success" /><div><p class="text-xs">{c.title}</p><p class="mt-1 text-xs text-muted-foreground">{c.detail}</p></div></li>
+        <div class="scan-actions">
+          <Button variant="default" disabled={checking || optimizing} onclick={() => void startCheck()}>
+            {#if checking}<RefreshCw class="size-3.5 animate-spin" />{:else}<Radar class="size-3.5" />{/if}
+            {checking ? t("home.scanning") : stage === "done" ? t("home.recheck") : t("home.detectBtn")}
+          </Button>
+          <Button variant="outline" disabled={optimizing || checking || stage !== "done" || !fixable.length} title={stage !== "done" ? t("home.configureHint") : undefined} onclick={() => void optimize()}><Wand class="size-4" />{optimizing ? t("home.optimizing") : t("home.configure")}</Button>
+          {#if stage === "done"}
+            <span class="text-xs {problems.length ? 'text-warning' : 'text-success'}">{problems.length ? t("home.todoPanel", { n: problems.length }) : t("home.healthy")}</span>
+          {/if}
+        </div>
+        {#if checking}
+          <div class="border-t border-border px-5 py-4">
+            <div class="h-1 overflow-hidden rounded-full bg-muted" role="progressbar" aria-label={t("home.scanning")} aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}>
+              <span class="block h-full bg-primary transition-[width] duration-150" style="width:{progress}%"></span>
+            </div>
+            <p class="mt-2 flex justify-between text-xs text-muted-foreground"><span>{phase}</span><span class="mono">{progress}%</span></p>
+          </div>
+        {:else if stage === "done"}
+          {#if problems.length}
+            <ul class="divide-y divide-border border-t border-border">
+              {#each problems as c (c.id)}
+                <li class="flex flex-wrap items-center gap-3 px-5 py-3.5">
+                  <span class="size-1.5 shrink-0 rounded-full {c.tone === 'bad' ? 'bg-destructive' : 'bg-warning'}"></span>
+                  <div class="min-w-0 flex-1"><p class="text-sm">{c.title}</p><p class="mt-1 break-all whitespace-pre-line text-xs leading-relaxed text-muted-foreground">{c.detail}</p></div>
+                  {#if c.fix}<Button size="sm" variant="outline" disabled={optimizing} onclick={async () => { try { await c.fix?.(); await startCheck(); } catch (e) { app.fail(e); } }}>{c.fixLabel ?? t("home.fixThis")}</Button>{:else if c.action}<Button size="sm" variant="outline" onclick={c.action}>{c.actionLabel}</Button>{/if}
+                </li>
               {/each}
             </ul>
-          </details>
+          {/if}
+          {#if passed.length}
+            <details class="border-t border-border px-5 py-3">
+              <summary class="cursor-pointer text-xs text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{t("home.donePanel", { n: passed.length })}</summary>
+              <ul class="mt-3 space-y-3">
+                {#each passed as c (c.id)}
+                  <li class="flex items-start gap-2.5"><CircleCheck class="mt-0.5 size-3.5 shrink-0 text-success" /><div><p class="text-xs">{c.title}</p><p class="mt-1 text-xs text-muted-foreground">{c.detail}</p></div></li>
+                {/each}
+              </ul>
+            </details>
+          {/if}
         {/if}
-      {:else}
-        <div class="flex flex-wrap gap-x-6 gap-y-2 border-t border-border bg-white/10 px-5 py-3 text-xs text-muted-foreground">
-          <span>PATH</span><span>{t("home.groupEntry")}</span><span>{t("home.groupHook")}</span><span>{t("home.groupRecord")}</span>
-        </div>
-      {/if}
-    </section>
+      </section>
+      <div class="quick-grid prism-panel" aria-label={t("nav.workspace")}>
+        <button type="button" class="quick-card" onclick={() => app.setView("project")}>
+          <span class="prism-icon"><FolderTree size={18} strokeWidth={1.6} /></span>
+          <span class="min-w-0 flex-1">
+            <strong>{t("home.projectQuickTitle")}</strong>
+            <small>{t("home.projectQuickHint")}</small>
+          </span>
+          <ArrowUpRight size={15} />
+        </button>
+        <button type="button" class="quick-card" onclick={() => app.setView("env")}>
+          <span class="prism-icon"><Terminal size={18} strokeWidth={1.6} /></span>
+          <span class="min-w-0 flex-1">
+            <strong>{t("home.terminalQuickTitle")}</strong>
+            <small>{t(activePath?.installed ? "home.pathReady" : "home.pathPending")}</small>
+          </span>
+          <ArrowUpRight size={15} />
+        </button>
+      </div>
+    </div>
     {#if app.boot?.platform === "windows"}<AppCompatibility compact />{/if}
     <ExternalRuntimes />
-    <div class="quick-grid">
-      <button type="button" class="quick-card" onclick={() => app.setView("project")}><span class="quick-icon"><FolderTree size={20} strokeWidth={1.5} /></span><span><strong>{t("home.projectQuickTitle")}</strong><small>{t("home.projectQuickHint")}</small></span><ArrowUpRight size={17} /></button>
-      <button type="button" class="quick-card" onclick={() => app.setView("env")}><span class="quick-icon"><Terminal size={20} strokeWidth={1.5} /></span><span><strong>{t("home.terminalQuickTitle")}</strong><small>{t(activePath?.installed ? "home.pathReady" : "home.pathPending")}</small></span><ArrowUpRight size={17} /></button>
+    <div class="workspace-location">
+      <HardDrive size={14} />
+      <span>{t("nav.dataDir")}</span>
+      <button type="button" class="mono" title={app.boot?.layout?.root} onclick={() => void app.revealPath(app.boot?.layout?.root ?? null)}>{app.boot?.layout?.root}</button>
     </div>
-    <div class="workspace-location"><HardDrive size={14} /><span>{t("nav.dataDir")}</span><button type="button" class="mono" title={app.boot?.layout?.root} onclick={() => void app.revealPath(app.boot?.layout?.root ?? null)}>{app.boot?.layout?.root}</button><ShieldCheck size={14} /></div>
   </div>
 </div>
 
 <style>
-  .home-header { min-height: 77px !important; display: flex; align-items: center; padding: 12px 32px; gap: 15px; border: 0; }
-  .home-header > div { display: flex; align-items: center; gap: 12px; } .home-header h2 { font-size: 15px !important; font-weight: 600; }
-  .header-kicker { font-size: 9px; letter-spacing: 1.6px; color: var(--muted-foreground); border-right: 1px solid var(--border); padding-right: 12px; }
-  .header-version { margin-left: auto; font-size: 11px; color: var(--muted-foreground); }
-  .home-content { width: 100%; max-width: 1300px; margin: 0 auto; padding: 0 32px 25px; display: flex; flex-direction: column; gap: 18px; }
-  .welcome-banner { display: grid; grid-template-columns: 210px minmax(0,1fr); min-height: 230px; border-radius: 22px; border: 1px solid var(--glass-stroke); background: linear-gradient(115deg,#ffffffb5,#e7efff8c 60%,#ede9ffa3); position: relative; overflow: hidden; }
-  .welcome-banner::after { content: ''; pointer-events: none; position: absolute; width: 240px; height: 240px; border-radius: 50%; right: -120px; top: -130px; border: 35px solid #ffffff30; }
-  .welcome-copy { min-width: 0; display: flex; flex-direction: column; justify-content: center; padding: 26px 30px 26px 12px; }
-  .welcome-eyebrow { font-size: 9px; letter-spacing: 1.8px; color: #7990b4; margin-bottom: 14px; }
-  .logo-scene { position: relative; display: grid; align-content: center; justify-items: center; isolation: isolate; }
-  .logo-grid { position: absolute; inset: 24px 10px; opacity: .35; background-image: linear-gradient(#a7bbdf40 1px,transparent 1px),linear-gradient(90deg,#a7bbdf40 1px,transparent 1px); background-size: 24px 24px; mask-image: radial-gradient(ellipse,#000,transparent 70%); z-index: -1; }
-  .hero-logo { width: 160px; height: 160px; object-fit: contain; animation: logo-float 6s ease-in-out infinite; filter: drop-shadow(0 12px 12px #6c88b91a); }
-  .logo-sparkles { position: absolute; inset: 10px 0; width: 100%; height: 180px; color: #89a7d9; animation: sparkle 5s ease-in-out infinite; }
-  .logo-caption { font-size: 8px; letter-spacing: 1.8px; color: #8297b7; margin-top: 6px; }
-  .glass-card { border: 1px solid var(--glass-stroke); border-radius: 18px; background: var(--card); box-shadow: var(--glass-shadow); }
-  .scan-card { border-top: 2px solid #95b5f0; }
-  .scan-icon { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 13px; background: var(--accent); color: var(--primary); }
-  .scan-card :global(.ui-button) { min-height: 36px; }
-  .quick-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-  .quick-card { display: flex; text-align: left; align-items: center; gap: 13px; border: 1px solid var(--glass-stroke); border-radius: 16px; padding: 20px; background: var(--card); transition: transform .2s, box-shadow .2s; }
-  .quick-card:hover { transform: translateY(-2px); box-shadow: var(--glass-shadow); } .quick-icon { color: var(--primary); display: flex; } .quick-card > span:nth-child(2) { flex: 1; min-width: 0; }
-  .quick-card strong { display: block; font-size: 13px; font-weight: 550; } .quick-card small { display: block; margin-top: 6px; font-size: 11px; color: var(--muted-foreground); } .quick-card > :global(svg) { color: var(--muted-foreground); }
-  .workspace-location { display: flex; gap: 8px; align-items: center; color: var(--muted-foreground); font-size: 10px; padding: 3px 0; } .workspace-location button { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; } .workspace-location > :global(svg:last-child) { margin-left: auto; flex-shrink: 0; }
-  :global(.dark) .welcome-banner { background: linear-gradient(115deg,#263a55c9,#283758a8,#333959a3); } :global(.dark) .hero-logo { filter: invert(.85) brightness(1.7) drop-shadow(0 12px 12px #0002); }
-  @keyframes logo-float { 0%,100% { transform: translateY(0) rotate(-2deg); } 50% { transform: translateY(-7px) rotate(2deg); } }
-  @keyframes sparkle { 0%,100% { opacity: .35; transform: translateY(0); } 50% { opacity: .85; transform: translateY(-4px); } }
-  @media(max-width:1050px) { .home-content { padding: 0 24px 20px; gap: 15px; } .home-header { padding-inline: 24px; } .welcome-banner { grid-template-columns: 170px minmax(0,1fr); } .hero-logo { width: 140px; height: 140px; } .welcome-copy { padding-right: 22px; } }
-  @media(prefers-reduced-motion:reduce) { .hero-logo,.logo-sparkles { animation: none; } }
+  .home-content {
+    width: 100%;
+    max-width: 1220px;
+    margin: 0 auto;
+    padding: 22px clamp(18px, 3.4cqw, 42px) 24px;
+    display: grid;
+    gap: 16px;
+  }
+  .welcome-banner {
+    position: relative;
+    isolation: isolate;
+    display: grid;
+    grid-template-columns: minmax(0, 1.45fr) minmax(200px, 1fr);
+    min-height: 292px;
+    overflow: hidden;
+    border: 1px solid #8da9f152;
+    border-radius: 17px;
+    background: linear-gradient(110deg, #101521 12%, #141a31 58%, #102648);
+    box-shadow: inset 0 1px #e2eaff1e, 0 13px 36px #060b2d38;
+  }
+  .welcome-banner::after {
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    content: "";
+    pointer-events: none;
+    background: radial-gradient(circle, #c5dcff85 .7px, transparent 1px) 0 0 / 7px 7px;
+    mask-image: radial-gradient(ellipse at 75% 105%, black, transparent 65%);
+    opacity: .58;
+  }
+  .aurora {
+    position: absolute;
+    z-index: -2;
+    inset: -16% -14% -25%;
+    pointer-events: none;
+    background:
+      radial-gradient(ellipse 33% 14% at 73% 73%, #bcafffe0, transparent),
+      radial-gradient(ellipse 40% 22% at 66% 82%, #59c7ffe0, transparent),
+      radial-gradient(ellipse 48% 35% at 79% 82%, #664cffb0, transparent),
+      radial-gradient(ellipse 16% 42% at 87% 39%, #559fff71, transparent);
+    transform: translate(-1%, 4%) rotate(-10deg) scale(1.02);
+    animation: aurora 8s ease-in-out infinite alternate;
+    animation-play-state: var(--prism-play-state, running);
+  }
+  .welcome-copy {
+    min-width: 0;
+    align-self: center;
+    padding: 24px 6px 24px clamp(24px, 5cqw, 55px);
+    --foreground: #f3f5ff;
+    --muted-foreground: #bac6e0;
+    --border: #63759e73;
+    --input: #7188b3a1;
+    --surface: #15213b;
+    --surface-top: #242e4a;
+    --card: #141e34;
+    --accent: #27375b;
+    --accent-foreground: #e0e9ff;
+    --primary: #bcd5ff;
+    --primary-foreground: #091629;
+    --ring: #b4cbff;
+    --warning: #ffe0a5;
+    --destructive: #ffb1c3;
+    color: var(--foreground);
+  }
+  .hero-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 9px;
+    color: #c3cfeb;
+    font-size: 12px;
+    font-weight: 550;
+  }
+  .hero-meta .mono {
+    border-left: 1px solid #8ca3cf68;
+    padding-left: 9px;
+    color: #acbde0;
+    font-size: 11px;
+  }
+  .hero-title {
+    margin: 4px 0 9px;
+    color: #f3f6ff;
+    font-size: clamp(38px, 7.1cqw, 76px);
+    font-weight: 700;
+    line-height: 1.02;
+    letter-spacing: -.068em;
+    text-shadow: 0 6px 32px #8db5ff50;
+  }
+  @keyframes aurora {
+    to { transform: translate(2%, -6%) rotate(9deg) scale(1.13); }
+  }
+
+  .workspace-deck {
+    display: grid;
+    grid-template-columns: minmax(0, 1.85fr) minmax(0, 1fr);
+    align-items: stretch;
+    gap: 16px;
+  }
+  .scan-card {
+    border-top-color: color-mix(in srgb, var(--primary) 48%, var(--border));
+  }
+  .scan-heading, .scan-actions {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding-inline: 18px;
+  }
+  .scan-heading { padding-block: 16px 10px; }
+  .scan-actions { flex-wrap: wrap; gap: 8px; padding-block: 0 14px; }
+  .scan-card :global(.ui-button) {
+    min-height: 36px;
+  }
+  .quick-grid {
+    display: grid;
+    align-content: start;
+    padding: 4px;
+  }
+  .quick-card {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    padding: 10px 12px;
+    border-radius: 8px;
+    text-align: left;
+    transition: background .2s, color .2s;
+  }
+  .quick-card:hover {
+    background: var(--accent);
+    color: var(--accent-foreground);
+  }
+  .quick-card + .quick-card {
+    border-top: 1px solid var(--border);
+  }
+  .quick-card strong {
+    display: block;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .quick-card small {
+    display: block;
+    margin-top: 2px;
+    color: var(--muted-foreground);
+    font-size: 12px;
+  }
+  .quick-card > :global(svg) {
+    flex-shrink: 0;
+    color: var(--muted-foreground);
+    transition: transform .23s cubic-bezier(.18, .9, .34, 1.15), color .23s;
+  }
+  .quick-card:hover > :global(svg),
+  .quick-card:focus-visible > :global(svg) {
+    transform: translate(2px, -2px);
+    color: var(--primary);
+  }
+  .workspace-location {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    min-width: 0;
+    padding: 4px 0;
+    color: var(--muted-foreground);
+    font-size: 11px;
+  }
+  .workspace-location > :global(svg), .workspace-location > span {
+    flex-shrink: 0;
+  }
+  .workspace-location button {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    text-align: left;
+  }
+  .workspace-location button:hover {
+    color: var(--primary);
+    text-decoration: underline;
+  }
+  @container (max-width: 735px) {
+    .workspace-deck { grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: 10px; }
+    .quick-card { gap: 8px; padding-inline: 8px; }
+  }
+  @container (max-width: 585px) {
+    .welcome-banner { grid-template-columns: minmax(0, 1fr); }
+    .welcome-copy { padding: 22px 20px 10px; }
+    .workspace-deck { grid-template-columns: minmax(0, 1fr); }
+  }
 </style>
