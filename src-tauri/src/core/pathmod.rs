@@ -117,10 +117,15 @@ pub fn apply(scope: PathScope) -> Result<PathStatus> {
     let layout = paths::layout()?;
     let cfg = settings::Settings::load()?;
     let priority = cfg.shim_priority;
-    let raw = read_raw(scope)?;
-    let new_raw = merged(&raw, &layout.shims, priority);
-    if raw != new_raw {
-        write(scope, &raw, &new_raw)?;
+    let original_raw = read_raw(scope)?;
+    let raw = original_raw.clone();
+    #[cfg(windows)]
+    let raw = remove_managed_node_dirs(&raw, &layout.installs);
+    let mut new_raw = merged(&raw, &layout.shims, priority);
+    #[cfg(windows)]
+    { new_raw = append_managed_node_dirs(&new_raw, &layout.installs); }
+    if original_raw != new_raw {
+        write(scope, &original_raw, &new_raw)?;
         adopt_own_process(scope, &new_raw);
     }
     status(scope)
@@ -136,6 +141,8 @@ pub fn withdraw(scope: PathScope) -> Result<PathStatus> {
     }
     let raw = read_raw(scope)?;
     let new_raw = removed(&raw, &layout.shims);
+    #[cfg(windows)]
+    let new_raw = remove_managed_node_dirs(&new_raw, &layout.installs);
     if new_raw == raw {
         return status(scope);
     }
@@ -195,6 +202,47 @@ fn removed(raw: &str, shim_dir: &Path) -> String {
         return String::new();
     }
     kept.join(&util::path_list_sep().to_string())
+}
+
+#[cfg(windows)]
+fn append_managed_node_dirs(raw: &str, installs_root: &Path) -> String {
+    let Ok(registry) = super::records::Registry::load() else {
+        return raw.to_string();
+    };
+    let managed_node_root = installs_root.join("node");
+    let mut entries = util::split_path_list(raw);
+    for record in registry.list(super::model::ToolId::Node) {
+        if !record.usable() || !is_within(&record.dir, &managed_node_root) {
+            continue;
+        }
+        if !entries.iter().any(|entry| paths::norm_eq(Path::new(entry), &record.dir)) {
+            entries.push(record.dir.to_string_lossy().into_owned());
+        }
+    }
+    entries.join(&util::path_list_sep().to_string())
+}
+
+#[cfg(windows)]
+fn remove_managed_node_dirs(raw: &str, installs_root: &Path) -> String {
+    let managed_node_root = installs_root.join("node");
+    let entries: Vec<String> = util::split_path_list(raw)
+        .into_iter()
+        .filter(|entry| !is_within(Path::new(entry), &managed_node_root))
+        .collect();
+    entries.join(&util::path_list_sep().to_string())
+}
+
+#[cfg(windows)]
+fn is_within(path: &Path, root: &Path) -> bool {
+    let path = util::canonical(path);
+    let root = util::canonical(root);
+    let path = path.to_string_lossy().replace('/', "\\");
+    let root = root.to_string_lossy().replace('/', "\\");
+    let path = path.trim_end_matches('\\');
+    let root = root.trim_end_matches('\\');
+    path.eq_ignore_ascii_case(root)
+        || path.get(..root.len()).is_some_and(|prefix| prefix.eq_ignore_ascii_case(root))
+            && path.as_bytes().get(root.len()) == Some(&(b'\\'))
 }
 
 fn keep_others(raw: &str, shim_dir: &Path) -> Vec<String> {
